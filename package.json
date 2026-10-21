@@ -13,8 +13,7 @@
     "test": "pnpm build:packages && pnpm -r test",
     "lint": "pnpm -r lint",
     "typecheck": "pnpm -r typecheck",
-    "qa:arena": "node scripts/qa-arena-browser.mjs",
-    "migrate:legacy-account": "node scripts/migrate-legacy-account.mjs"
+    "qa:arena": "node scripts/qa-arena-browser.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
