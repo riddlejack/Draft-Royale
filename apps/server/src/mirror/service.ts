@@ -25,9 +25,12 @@ const playlistLabels: Record<MirrorPlaylistKey, string> = {
 const playlistDescriptions: Record<MirrorPlaylistKey, string> = {
   mirror: "A saved selection from an earlier version of the app.",
   classics: "Familiar decks available for a same-deck battle.",
-  community: "Public decks shared by players.",
+  community: "Decks played by the community.",
 };
 const maxPlaylistCandidates = 500;
+// Both grow with every host action, so a room left cycling decks would otherwise grow without end.
+const maxHistoryEntries = 300;
+const maxStoredCommands = 50;
 
 interface MirrorHistoryEntry {
   playlist: MirrorPlaylistKey;
@@ -69,6 +72,7 @@ export class MirrorRoomError extends Error {
 export interface MirrorRoomServiceOptions {
   databasePath: string;
   catalog: readonly ArenaCard[];
+  /** Decks anyone may see. Return the same array until it changes: playlists are rebuilt when it does. */
   getDecks: () => readonly DeckDefinition[];
   now?: () => number;
   randomBytes?: (size: number) => Uint8Array;
@@ -76,6 +80,8 @@ export interface MirrorRoomServiceOptions {
 
 export interface MirrorRoomService {
   create(input: { name: unknown; playlist?: unknown; deck?: unknown }): MirrorRoomSessionResponse;
+  /** What someone holding an invite may see before joining. */
+  invite(code: unknown): { hostName: string; full: boolean };
   join(input: { code: unknown; name: unknown }): MirrorRoomSessionResponse;
   get(roomId: string, token: string): MirrorRoomView;
   command(roomId: string, token: string, input: unknown): MirrorRoomView;
@@ -192,12 +198,12 @@ export const createMirrorRoomService = (options: MirrorRoomServiceOptions): Mirr
       if (room.schema !== 1 || typeof room.id !== "string" || !Array.isArray(room.history) || !room.history[room.historyIndex]) throw new Error("invalid room");
       return room;
     } catch {
-      throw new MirrorRoomError(500, "Stored Mirror room state is invalid.", "INVALID_ROOM_STATE");
+      throw new MirrorRoomError(500, "This room cannot be opened.", "INVALID_ROOM_STATE");
     }
   };
   const loadRoom = (roomId: string) => {
     const row = db.prepare("SELECT state_json FROM mirror_rooms WHERE id=?").get(roomId) as unknown as RoomRow | undefined;
-    if (!row) throw new MirrorRoomError(404, "Mirror room not found.", "ROOM_NOT_FOUND");
+    if (!row) throw new MirrorRoomError(404, "This room is gone.", "ROOM_NOT_FOUND");
     return decodeRoom(row.state_json);
   };
   const saveRoom = (room: MirrorRoomState) => db.prepare("UPDATE mirror_rooms SET state_json=?,updated_at=? WHERE id=?").run(JSON.stringify(room), room.updatedAt, room.id);
@@ -323,6 +329,13 @@ export const createMirrorRoomService = (options: MirrorRoomServiceOptions): Mirr
     return { credential, room: viewFor(room, "a") };
   };
 
+  const invite = (input: unknown) => {
+    const row = db.prepare("SELECT state_json FROM mirror_rooms WHERE code=?").get(normalizeCode(input)) as unknown as RoomRow | undefined;
+    if (!row) throw new MirrorRoomError(404, "This room is gone.", "ROOM_NOT_FOUND");
+    const room = decodeRoom(row.state_json);
+    return { hostName: room.hostName, full: room.guestName !== null };
+  };
+
   const join = (input: { code: unknown; name: unknown }): MirrorRoomSessionResponse => {
     const code = normalizeCode(input.code);
     const guestName = text(input.name, "Name", 32);
@@ -330,9 +343,9 @@ export const createMirrorRoomService = (options: MirrorRoomServiceOptions): Mirr
     db.exec("BEGIN IMMEDIATE");
     try {
       const row = db.prepare("SELECT state_json FROM mirror_rooms WHERE code=?").get(code) as unknown as RoomRow | undefined;
-      if (!row) throw new MirrorRoomError(404, "Mirror room not found.", "ROOM_NOT_FOUND");
+      if (!row) throw new MirrorRoomError(404, "This room is gone.", "ROOM_NOT_FOUND");
       const room = decodeRoom(row.state_json);
-      if (room.guestName !== null) throw new MirrorRoomError(409, "This Mirror room already has two players.", "ROOM_FULL");
+      if (room.guestName !== null) throw new MirrorRoomError(409, "This room is full.", "ROOM_FULL");
       room.guestName = guestName;
       room.revision += 1;
       room.updatedAt = now();
@@ -356,7 +369,7 @@ export const createMirrorRoomService = (options: MirrorRoomServiceOptions): Mirr
     const seat = seatFor(roomId, token);
     const value = record(input);
     const action = value.action;
-    if (!["next", "previous", "shuffle", "edit", "playlist"].includes(String(action))) throw new MirrorRoomError(400, "Choose a valid Mirror-room action.", "INVALID_ACTION");
+    if (!["next", "previous", "shuffle", "edit", "playlist"].includes(String(action))) throw new MirrorRoomError(400, "Unknown room action.", "INVALID_ACTION");
     const expectedRevision = value.expectedRevision;
     if (!Number.isSafeInteger(expectedRevision) || (expectedRevision as number) < 1) throw new MirrorRoomError(400, "expectedRevision must be a positive integer.", "INVALID_REVISION");
     const commandId = text(value.commandId, "commandId", 100);
@@ -393,6 +406,7 @@ export const createMirrorRoomService = (options: MirrorRoomServiceOptions): Mirr
         const playlist = normalized.action === "playlist" ? normalized.playlist : room.playlist;
         room.history = room.history.slice(0, room.historyIndex + 1);
         room.history.push(chooseCandidate(room, playlist, normalized.action === "shuffle"));
+        room.history = room.history.slice(-maxHistoryEntries);
         room.historyIndex = room.history.length - 1;
         room.playlist = playlist;
       }
@@ -401,6 +415,7 @@ export const createMirrorRoomService = (options: MirrorRoomServiceOptions): Mirr
       saveRoom(room);
       const result = viewFor(room, seat);
       db.prepare("INSERT INTO mirror_commands VALUES(?,?,?,?,?)").run(roomId, seat, commandId, requestHash, JSON.stringify(result));
+      db.prepare("DELETE FROM mirror_commands WHERE room_id=? AND rowid NOT IN (SELECT rowid FROM mirror_commands WHERE room_id=? ORDER BY rowid DESC LIMIT ?)").run(roomId, roomId, maxStoredCommands);
       db.exec("COMMIT");
       return result;
     } catch (error) {
@@ -409,5 +424,5 @@ export const createMirrorRoomService = (options: MirrorRoomServiceOptions): Mirr
     }
   };
 
-  return { create, join, get, command, close: () => db.close() };
+  return { create, invite, join, get, command, close: () => db.close() };
 };

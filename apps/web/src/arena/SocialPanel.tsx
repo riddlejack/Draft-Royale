@@ -1,44 +1,11 @@
+import { navigate } from "../site/router";
 import { useEffect, useMemo, useState } from "react";
-import { Check, Copy, Link, Swords, UserMinus, UserPlus, Users, WifiOff, X } from "lucide-react";
-import { isChaosBattleMode, type ArenaCollection, type ArenaSettings, type SocialFriend, type SocialInvite } from "@draft-royale/shared";
+import { Swords, UserMinus, UserPlus } from "lucide-react";
+import type { ArenaCollection, ArenaSettings, SocialFriend, SocialInvite } from "@draft-royale/shared";
+import { Sheet, toast } from "../site/ui";
 import type { SocialController } from "./useSocial";
 import { deviceHasAccount } from "./accounts/accountClient";
-import "./social.css";
-
-interface SocialPanelProps {
-  social: SocialController;
-  name: string;
-  nameLocked?: boolean;
-  onNameChange: (name: string) => void;
-  settings: ArenaSettings;
-  collection: ArenaCollection;
-  friendToken: string;
-  onFriendTokenChange: (token: string) => void;
-  onAcceptInvite: (inviteId: string) => Promise<void>;
-  onOpenInvite: (inviteId: string) => Promise<void>;
-  onLegacyInvite: () => void;
-  onClose: () => void;
-  onCopy: (text: string, success: string) => Promise<void>;
-}
-
-const statusLabel: Record<SocialInvite["status"], string> = {
-  pending: "Pending",
-  accepted: "Accepted",
-  declined: "Declined",
-  canceled: "Canceled",
-  expired: "Expired",
-};
-
-export function describeArenaSettings(settings: ArenaSettings) {
-  const mode = settings.mode === "mega" ? "Mega Draft" : settings.mode === "triple" ? "Triple Draft" : "Classic Draft";
-  const timer = `${settings.pickSeconds}s ${settings.timerMode === "whole_draft" ? "total" : "per pick"}`;
-  const forms = settings.specialForms ? "Evolutions, Heroes & Champions" : "Classic cards";
-  const grouped = settings.mode === "triple" && settings.specialForms && settings.groupedSpecialRounds ? " · Grouped special rounds" : "";
-  const chaos = isChaosBattleMode(settings.battleMode) ? " · Chaos pool" : "";
-  const customPool = settings.minElixir !== undefined || settings.maxElixir !== undefined || [settings.includeCards, settings.excludeCards, settings.cardKinds, settings.rarities, settings.families].some((items) => Boolean(items?.length)) ? " · Custom pool" : "";
-  const mirror = settings.mirrorMode ? " · Mirror mode" : "";
-  return `${mode} · ${settings.mode === "mega" ? `Up to ${settings.poolSize} cards · ` : ""}${timer} · ${forms} · ${settings.battleMode}${mirror}${grouped}${chaos}${customPool}`;
-}
+import { modeTitle, rulesSummary } from "./components/rules";
 
 export function parseFriendLink(value: string) {
   const trimmed = value.trim();
@@ -53,104 +20,32 @@ export function parseFriendLink(value: string) {
   return /^[A-Za-z0-9_-]{43}$/.test(trimmed) ? trimmed : "";
 }
 
-const timeRemaining = (invite: SocialInvite, serverNow: number) => {
-  if (invite.status !== "pending") return statusLabel[invite.status];
-  const minutes = Math.max(0, Math.ceil((invite.expiresAt - serverNow) / 60_000));
-  return minutes <= 1 ? "Expires in under a minute" : `Expires in ${minutes} min`;
-};
+const minutesLeft = (invite: SocialInvite, serverNow: number) => `${Math.max(1, Math.ceil((invite.expiresAt - serverNow) / 60_000))}m left`;
 
-export function SocialPanel({ social, name, nameLocked = false, onNameChange, settings, collection, friendToken, onFriendTokenChange, onAcceptInvite, onOpenInvite, onLegacyInvite, onClose, onCopy }: SocialPanelProps) {
-  const [pastedLink, setPastedLink] = useState("");
-  const [reviewedToken, setReviewedToken] = useState(friendToken);
-  const [removeCandidate, setRemoveCandidate] = useState<SocialFriend | null>(null);
-  const [panelNotice, setPanelNotice] = useState("");
-  const incoming = social.state?.incomingInvites ?? [];
-  const outgoing = social.state?.outgoingInvites ?? [];
-  const pendingIncoming = incoming.filter((invite) => invite.status === "pending");
-  const activeInvites = [...incoming.filter((invite) => invite.status === "pending" || invite.status === "accepted"), ...outgoing.filter((invite) => invite.status === "pending" || invite.status === "accepted")];
-  const recentInvites = [...incoming, ...outgoing].filter((invite) => invite.status !== "pending" && invite.status !== "accepted").slice(0, 5);
-  const pendingCount = pendingIncoming.length;
-  const inviteBusy = (inviteId: string) => ["accept", "decline", "cancel", "open"].some((action) => social.isPending(`invite:${action}:${inviteId}`));
-  const connectionBusy = Boolean(reviewedToken) && social.isPending(`friend-link:accept:${reviewedToken}`);
-  const ownFriendUrl = useMemo(() => social.friendLink ? new URL(social.friendLink.path, window.location.origin).href : "", [social.friendLink]);
+export interface SocialPanelProps { social: SocialController; settings: ArenaSettings; collection: () => Promise<ArenaCollection>; friendToken: string; onFriendDone: () => void; onOpen: (inviteId: string, accept: boolean) => Promise<void>; onClose: () => void }
 
-  useEffect(() => {
-    setReviewedToken(friendToken);
-  }, [friendToken]);
+export function SocialPanel({ social, settings, collection, friendToken, onFriendDone, onOpen, onClose }: SocialPanelProps) {
+  const [token, setToken] = useState(friendToken); const [pasted, setPasted] = useState(""); const [removing, setRemoving] = useState<SocialFriend | null>(null);
+  const url = useMemo(() => social.friendLink ? new URL(social.friendLink.path.replace(/^\/(?=#)/, "/draft"), window.location.origin).href : "", [social.friendLink]);
+  const invites = [...(social.state?.incomingInvites ?? []), ...(social.state?.outgoingInvites ?? [])].filter((invite) => invite.status === "pending" || invite.status === "accepted");
+  useEffect(() => { if (!friendToken && social.status === "idle") void social.activate(); }, [friendToken, social]);
+  const accept = async () => { if (await social.acceptFriendLink(token)) { toast("Friend added"); setToken(""); setPasted(""); onFriendDone(); } };
+  const invite = async (friend: SocialFriend) => { if (await social.inviteFriend(friend.id, settings, await collection())) toast(`Invite sent to ${friend.displayName}`); };
+  const link = async () => { if (!url) { await social.createFriendLink(); return; } await navigator.clipboard.writeText(url).then(() => toast("Link copied"), () => toast("Could not copy")); };
 
-  useEffect(() => {
-    if (!friendToken && social.status === "idle") void social.activate();
-  }, [friendToken, social]);
-
-  const acceptConnection = async () => {
-    if (!reviewedToken) return;
-    const accepted = await social.acceptFriendLink(reviewedToken);
-    if (!accepted) return;
-    setPanelNotice("Friend added. You can now send battle invitations.");
-    setReviewedToken("");
-    setPastedLink("");
-    onFriendTokenChange("");
-  };
-
-  const challenge = async (friend: SocialFriend) => {
-    if (await social.inviteFriend(friend.id, settings, collection)) setPanelNotice(`Battle invitation sent to ${friend.displayName}.`);
-  };
-
-  return <div className="arena-modal-backdrop" onClick={onClose}>
-    <section className="arena-modal social-modal" role="dialog" aria-modal="true" aria-labelledby="social-title" onClick={(event) => event.stopPropagation()}>
-      <header className="modal-heading"><div><h2 id="social-title">Friends</h2>{pendingCount > 0 && <span className="social-heading-badge">{pendingCount} new</span>}</div><button className="icon-button" onClick={onClose} aria-label="Close friends"><X /></button></header>
-
-      <p className="social-privacy"><Users size={17} /> {nameLocked ? "Your friends belong to your account and follow you to any device you sign in on." : "Your friends stay here between visits. Use this same browser to find them, or sign in to keep them on every device."}</p>
-      <label className="social-display-name">Your name<input value={name} maxLength={24} autoComplete="nickname" readOnly={nameLocked} title={nameLocked ? "Your name comes from the Clash Royale tag on your account." : undefined} onChange={(event) => onNameChange(event.target.value)} /></label>
-
-      {social.status === "recovery" && <section className="social-recovery" role="alert">
-        <WifiOff size={25} /><div><strong>Friend profile needs attention</strong><p>{social.error}</p></div>
-        <div className="social-inline-actions"><button className="small-button" onClick={() => void social.retry()} disabled={social.isPending()}>{deviceHasAccount() ? "Try again" : "Retry saved profile"}</button>{deviceHasAccount()
-          ? <button className="royale-button gold" onClick={() => { onClose(); window.dispatchEvent(new Event("draft-royale:sign-in")); }}>Sign in again</button>
-          : <button className="text-button danger-text" onClick={() => void social.startNewProfile()} disabled={social.isPending()}>Start a new profile</button>}</div>
-      </section>}
-
-      {reviewedToken && social.status !== "recovery" && <section className="social-request" data-testid="friend-link-review">
-        <UserPlus size={29} /><div><h3>Connect as friends?</h3><p>Accept once to let this person send you private battle invitations. They will also appear in your friends list.</p></div>
-        <div className="social-inline-actions"><button className="royale-button gold" onClick={() => void acceptConnection()} disabled={connectionBusy}>Accept friend connection</button><button className="text-button" disabled={connectionBusy} onClick={() => { setReviewedToken(""); onFriendTokenChange(""); }}>Not now</button></div>
-      </section>}
-
-      {social.error && social.status !== "recovery" && <div className="social-error" role="alert"><span>{social.error}</span>{social.status === "offline" && <button className="small-button" onClick={() => void social.retry()}>Try again</button>}<button onClick={social.clearError} aria-label="Dismiss friends error">×</button></div>}
-      {panelNotice && <div className="social-notice" role="status"><Check size={17} />{panelNotice}<button onClick={() => setPanelNotice("")} aria-label="Dismiss friends notice">×</button></div>}
-
-      {social.status === "loading" && !social.state && <div className="social-loading" role="status">Restoring friends…</div>}
-
-      {social.status !== "recovery" && social.state && <>
-        <section className="social-section" aria-labelledby="friend-list-title">
-          <div className="social-section-heading"><div><h3 id="friend-list-title">Choose a friend</h3><p>{describeArenaSettings(settings)}</p></div><span>{social.state.friends.length}</span></div>
-          {social.state.friends.length === 0 ? <div className="social-empty"><Users size={31} /><strong>No friends here yet</strong><span>Create a one-time friend link below.</span></div> : <div className="social-list">{social.state.friends.map((friend) => <div className="social-row" data-testid="social-friend" key={friend.id}>
-            <span className="social-avatar" aria-hidden="true">{friend.displayName.slice(0, 1).toUpperCase()}</span><div><strong>{friend.displayName}</strong><small>Connected friend</small></div>
-            <button className="small-button social-challenge" aria-label={`Challenge ${friend.displayName}`} disabled={social.isPending(`invite:create:${friend.id}`)} onClick={() => void challenge(friend)}><Swords size={15} /> Challenge</button>
-            <button className="icon-button social-remove" aria-label={`Remove ${friend.displayName}`} onClick={() => setRemoveCandidate(friend)}><UserMinus size={16} /></button>
-          </div>)}</div>}
-        </section>
-
-        {removeCandidate && <section className="social-confirm" role="alertdialog" aria-labelledby="remove-friend-title"><div><strong id="remove-friend-title">Remove {removeCandidate.displayName}?</strong><p>You would need a new friend link to reconnect.</p></div><div className="social-inline-actions"><button className="small-button danger-button" onClick={() => void social.removeFriend(removeCandidate.id).then((removed) => { if (removed) setRemoveCandidate(null); })}>Remove</button><button className="text-button" onClick={() => setRemoveCandidate(null)}>Keep friend</button></div></section>}
-
-        <section className="social-section" aria-labelledby="inbox-title">
-          <div className="social-section-heading"><div><h3 id="inbox-title">Battle invitations</h3><p>Invitations expire after 15 minutes.</p></div>{pendingCount > 0 && <span>{pendingCount} new</span>}</div>
-          {activeInvites.length === 0 ? <p className="social-empty-line">No active invitations.</p> : <div className="social-list">{activeInvites.map((invite) => <article className={`social-invite ${invite.direction}`} data-testid="social-invite" key={`${invite.direction}:${invite.id}`}>
-            <div className="social-invite-top"><span className="social-direction">{invite.direction === "incoming" ? "From" : "To"}</span><strong>{invite.friend.displayName}</strong><small>{timeRemaining(invite, social.state!.serverNow)}</small></div>
-            <p>{describeArenaSettings(invite.settings)}</p>
-            <div className="social-inline-actions">{invite.status === "pending" && invite.direction === "incoming" && <><button className="small-button accept-button" disabled={inviteBusy(invite.id)} onClick={() => void onAcceptInvite(invite.id)}>Accept & open room</button><button className="text-button" disabled={inviteBusy(invite.id)} onClick={() => void social.declineInvite(invite.id)}>Decline</button></>}{invite.status === "pending" && invite.direction === "outgoing" && <button className="text-button danger-text" disabled={inviteBusy(invite.id)} onClick={() => void social.cancelInvite(invite.id)}>Cancel invitation</button>}{invite.status === "accepted" && <button className="small-button" disabled={inviteBusy(invite.id)} onClick={() => void onOpenInvite(invite.id)}>Open battle room</button>}</div>
-          </article>)}</div>}
-          {recentInvites.length > 0 && <details className="social-history"><summary>Recent invitations</summary>{recentInvites.map((invite) => <div key={`${invite.direction}:${invite.id}`}><span>{invite.friend.displayName}</span><small>{statusLabel[invite.status]}</small></div>)}</details>}
-        </section>
-
-        <section className="social-section social-link-section" aria-labelledby="friend-link-title">
-          <div className="social-section-heading"><div><h3 id="friend-link-title">Add a friend</h3><p>Each friend link works once and expires in 7 days.</p></div></div>
-          {!social.friendLink ? <button className="small-button full-width" disabled={social.isPending("friend-link:create")} onClick={() => void social.createFriendLink()}><UserPlus size={16} /> Create my friend link</button> : <div className="social-link-ready"><label className="social-link-output">Your friend link<div><input readOnly value={ownFriendUrl} onFocus={(event) => event.currentTarget.select()} /><button className="small-button" aria-label="Copy your friend link" onClick={() => void onCopy(ownFriendUrl, "Friend link copied.")}><Copy size={16} /> Copy</button></div></label><button className="text-button" disabled={social.isPending("friend-link:create")} onClick={() => void social.createFriendLink()}><UserPlus size={14} /> Create new friend link</button></div>}
-          <form className="social-paste" onSubmit={(event) => { event.preventDefault(); const token = parseFriendLink(pastedLink); if (token) { setReviewedToken(token); onFriendTokenChange(token); social.clearError(); } else setPanelNotice("Paste a complete friend link or its 43-character token."); }}><label>Paste a friend link<input value={pastedLink} onChange={(event) => setPastedLink(event.target.value)} placeholder="https://…/#friend=…" autoComplete="off" /></label><button className="small-button" disabled={!pastedLink.trim()}><Link size={15} /> Review link</button></form>
-        </section>
-      </>}
-
-      {social.status === "idle" && !reviewedToken && <button className="royale-button gold full-width" onClick={() => void social.activate()}>Open my friends</button>}
-      <div className="social-legacy"><span>Inviting someone new for one draft?</span><button className="text-button" onClick={onLegacyInvite}><Link size={15} /> Invite by link or room code</button></div>
-    </section>
-  </div>;
+  return <Sheet title="Friends" onClose={onClose}>
+    {social.error && <div className="stack" role="alert"><p className="loss small">{social.error}</p><div className="row wrap">
+      {social.status === "offline" || social.status === "recovery" ? <button className="btn sm" onClick={() => void social.retry()}>Try again</button> : <button className="btn sm" onClick={social.clearError}>OK</button>}
+      {social.status === "recovery" && (deviceHasAccount() ? <button className="btn sm" onClick={() => { onClose(); navigate("/me#sign-in"); }}>Sign in</button> : <button className="btn sm" onClick={() => void social.startNewProfile()}>Start fresh</button>)}
+    </div></div>}
+    {token && social.status !== "recovery" && <div className="friend-row"><strong>Add this friend?</strong><button className="btn gold sm" disabled={social.isPending(`friend-link:accept:${token}`)} onClick={() => void accept()}>Add</button><button className="btn sm" onClick={() => { setToken(""); onFriendDone(); }}>Not now</button></div>}
+    {social.status === "loading" && !social.state && <div className="skel" />}
+    {invites.map((item) => <div className="friend-row" key={`${item.direction}:${item.id}`}><span className="truncate"><strong>{item.friend.displayName}</strong><small className="dim">{modeTitle(item.settings)} · {item.status === "accepted" ? "Accepted" : minutesLeft(item, social.state!.serverNow)}</small></span>
+      {item.status === "accepted" ? <button className="btn gold sm" onClick={() => void onOpen(item.id, false)}>Open</button> : item.direction === "incoming" ? <><button className="btn gold sm" onClick={() => void onOpen(item.id, true)}>Play</button><button className="btn sm" onClick={() => void social.declineInvite(item.id)}>Decline</button></> : <button className="btn sm" onClick={() => void social.cancelInvite(item.id)}>Cancel</button>}</div>)}
+    {social.state && <><div className="row spread"><span className="eyebrow">{modeTitle(settings)} · {rulesSummary(settings)}</span></div>
+      {social.state.friends.map((friend) => <div className="friend-row" key={friend.id}><strong className="truncate">{friend.displayName}</strong>{removing?.id === friend.id ? <><button className="btn sm" onClick={() => void social.removeFriend(friend.id).then((done) => done && setRemoving(null))}>Remove</button><button className="btn sm" onClick={() => setRemoving(null)}>Keep</button></> : <><button className="btn gold sm" disabled={social.isPending(`invite:create:${friend.id}`)} onClick={() => void invite(friend)}><Swords size={15} />Invite</button><button className="btn sm icon" aria-label={`Remove ${friend.displayName}`} onClick={() => setRemoving(friend)}><UserMinus size={15} /></button></>}</div>)}
+      <button className={`btn ${social.state.friends.length ? "" : "gold"}`} disabled={social.isPending("friend-link:create")} onClick={() => void link()}><UserPlus size={16} />{url ? "Copy friend link" : "Create friend link"}</button>
+      {url && <input className="text-field" readOnly value={url} aria-label="Friend link" onFocus={(event) => event.currentTarget.select()} />}
+      <form className="row" onSubmit={(event) => { event.preventDefault(); const found = parseFriendLink(pasted); if (found) setToken(found); else toast("Not a friend link"); }}><input className="text-field" value={pasted} onChange={(event) => setPasted(event.target.value)} placeholder="Paste a friend link" aria-label="Paste a friend link" autoComplete="off" /><button className="btn" disabled={!pasted.trim()}>Add</button></form></>}
+  </Sheet>;
 }

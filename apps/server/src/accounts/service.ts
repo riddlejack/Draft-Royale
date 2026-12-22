@@ -1,12 +1,16 @@
-import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { OAuth2Client } from "google-auth-library";
 import type { ArenaCollection } from "@draft-royale/shared";
 import type { SocialService } from "../social/service.js";
+import { createPasswordHasher, PasswordHashBusyError } from "./password-hash.js";
 
 const ACCOUNT_SCHEMA_VERSION = 2;
 const SESSION_TTL_MS = 180 * 24 * 60 * 60 * 1_000;
 const GOOGLE_CHALLENGE_TTL_MS = 10 * 60 * 1_000;
+// An abuse ceiling, not a product limit: it stops a script from filling the disk.
+const DEFAULT_MAX_ACCOUNTS = 100_000;
+const SESSION_TOUCH_MS = 5 * 60 * 1_000;
 
 export class AccountError extends Error {
   constructor(readonly status: number, message: string, readonly code = "ACCOUNT_ERROR") { super(message); }
@@ -54,10 +58,12 @@ export interface AccountServiceOptions {
   now?: () => number;
   googleClientId?: string;
   /**
-   * Player tags whose accounts are friends with each other automatically. Only the first account to
-   * track a tag counts, so tracking a friend's public tag never grants access to their friends list.
+   * Player tags whose accounts are friends with each other automatically. Each tag belongs for good to the
+   * account that held it when owners were first recorded. Tags are unverified, so typing one in later, on a
+   * new account or an old one, never creates a friendship.
    */
   clubTags?: readonly string[];
+  maxAccounts?: number;
   verifyGoogleIdToken?: (idToken: string, audience: string) => Promise<GoogleClaims>;
 }
 
@@ -67,6 +73,11 @@ const sameHex = (left: string, right: string) => {
   const b = Buffer.from(right, "hex");
   return a.length === b.length && timingSafeEqual(a, b);
 };
+/** Runs just before a new account is stored, so a caller can refuse it. */
+export type AdmitAccount = () => void;
+
+export interface TrackedAccount { profileId: string; displayName: string; tag: string }
+
 const nameOf = (value: unknown) => {
   if (typeof value !== "string" || !/^[a-zA-Z0-9_ .-]{2,32}$/.test(value.trim())) {
     throw new AccountError(400, "Use a player name with 2–32 letters, numbers, spaces, or underscores.", "INVALID_NAME");
@@ -161,6 +172,9 @@ export function createAccountService(options: AccountServiceOptions) {
       state_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, consumed_at INTEGER
     );
     CREATE INDEX IF NOT EXISTS account_google_challenges_expiry ON account_google_challenges(expires_at, consumed_at);
+    CREATE TABLE IF NOT EXISTS club_tag_owners (
+      tag TEXT PRIMARY KEY, profile_id TEXT NOT NULL, recorded_at INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS account_reset_claims (
       profile_id TEXT PRIMARY KEY, code_hash TEXT NOT NULL UNIQUE,
       created_at INTEGER NOT NULL, consumed_at INTEGER
@@ -174,11 +188,21 @@ export function createAccountService(options: AccountServiceOptions) {
   // This is deliberately random and never exposed as a token. A copied database
   // includes identity_secret, so a deterministic "disabled" bearer is still derivable.
   const disabledCredentialHash = () => randomBytes(32).toString("hex");
-  const rows = () => db.prepare("SELECT * FROM club_accounts ORDER BY rowid").all() as unknown as AccountRow[];
+  const hasher = createPasswordHasher();
+  const hashPassword = async (password: string, salt: string) => {
+    try { return await hasher(password, salt); }
+    catch (error) {
+      if (error instanceof PasswordHashBusyError) throw new AccountError(503, "Sign-in is busy. Try again in a moment.", "SIGN_IN_BUSY");
+      throw error;
+    }
+  };
+  // Saved collections are large, so anything that walks every account leaves them in the database.
+  const rows = () => db.prepare(`SELECT username,display_name,tag,profile_id,password_version,credential_version,password_enabled
+    FROM club_accounts ORDER BY rowid`).all() as unknown as Array<Omit<AccountRow, "salt" | "password_hash" | "collection_json" | "collection_updated_at" | "created_at">>;
   const rowForProfile = (profileId: string) => db.prepare("SELECT * FROM club_accounts WHERE profile_id=?").get(profileId) as unknown as AccountRow | undefined;
   const rowForUsername = (username: string) => db.prepare("SELECT * FROM club_accounts WHERE username=?").get(username) as unknown as AccountRow | undefined;
   const providersFor = (profileId: string) => (db.prepare("SELECT provider FROM account_providers WHERE profile_id=? ORDER BY provider").all(profileId) as Array<{ provider: string }>).map((row) => row.provider);
-  const accountOf = (row: AccountRow): ClubAccount => ({
+  const accountOf = (row: Pick<AccountRow, "username" | "display_name" | "tag" | "profile_id" | "password_enabled" | "password_version">): ClubAccount => ({
     username: row.username, displayName: row.display_name, tag: row.tag, profileId: row.profile_id,
     providers: providersFor(row.profile_id), passwordEnabled: Boolean(row.password_enabled && row.password_version >= 1),
   });
@@ -245,25 +269,41 @@ export function createAccountService(options: AccountServiceOptions) {
     };
   };
 
-  const ensureCapacity = () => {
-    if (rows().length >= 100) throw new AccountError(409, "This friend group has reached 100 players.", "ACCOUNT_LIMIT");
+  const maxAccounts = options.maxAccounts ?? DEFAULT_MAX_ACCOUNTS;
+  const ensureCapacity = (admit?: AdmitAccount) => {
+    const count = Number(db.prepare("SELECT count(*) AS n FROM club_accounts").get()?.n);
+    if (count >= maxAccounts) throw new AccountError(503, "New accounts are paused. Try again later.", "ACCOUNT_LIMIT");
+    admit?.();
   };
-  const addPasswordAccount = (displayName: string, password: string, tag: string | null, resetCode: unknown) => {
+  // The game tracker follows every saved tag, so each path that changes one reports it here.
+  let trackedAccountListener: (profileId: string, account: TrackedAccount | null) => void = () => {};
+  const trackedAccountOf = (row: AccountRow): TrackedAccount | null => row.tag ? { profileId: row.profile_id, displayName: row.display_name, tag: row.tag } : null;
+  const reportTrackedAccount = (profileId: string) => {
+    const row = rowForProfile(profileId);
+    trackedAccountListener(profileId, row ? trackedAccountOf(row) : null);
+  };
+  const usernameTaken = () => new AccountError(409, "That player name already has an account. Sign in instead.", "USERNAME_TAKEN");
+  const addPasswordAccount = async (displayName: string, password: string, tag: string | null, resetCode: unknown, admit?: AdmitAccount) => {
     const username = displayName.toLowerCase();
     const existing = rowForUsername(username);
     if (existing) {
       if (existing.password_version !== -1 || providersFor(existing.profile_id).length > 0) {
-        throw new AccountError(409, "That player name already has an account. Sign in instead.", "USERNAME_TAKEN");
+        throw usernameTaken();
       }
       const code = typeof resetCode === "string" && resetCode.length <= 100 ? resetCode.trim().toUpperCase() : "";
-      const salt = randomBytes(16).toString("hex");
-      const timestamp = now();
-      db.exec("BEGIN IMMEDIATE;");
-      try {
+      const checkClaim = () => {
         const claim = db.prepare("SELECT code_hash,consumed_at FROM account_reset_claims WHERE profile_id=?").get(existing.profile_id) as { code_hash: string; consumed_at: number | null } | undefined;
         if (!claim || claim.consumed_at !== null || !sameHex(sha256(code || "invalid-reset-code"), claim.code_hash)) {
           throw new AccountError(403, "Enter the one-time reset code for this account.", "ACCOUNT_CLAIM_REQUIRED");
         }
+      };
+      checkClaim();
+      const salt = randomBytes(16).toString("hex");
+      const passwordHash = await hashPassword(password, salt);
+      const timestamp = now();
+      db.exec("BEGIN IMMEDIATE;");
+      try {
+        checkClaim();
         db.prepare("DELETE FROM account_sessions WHERE profile_id=?").run(existing.profile_id);
         db.prepare("DELETE FROM account_recovery WHERE profile_id=?").run(existing.profile_id);
         db.prepare("DELETE FROM account_providers WHERE profile_id=?").run(existing.profile_id);
@@ -272,7 +312,7 @@ export function createAccountService(options: AccountServiceOptions) {
           .run(displayName, randomBytes(32).toString("hex"), timestamp, existing.profile_id);
         const updated = db.prepare(`UPDATE club_accounts SET display_name=?,tag=?,salt=?,password_hash=?,password_version=1,
           credential_version=credential_version+1,password_enabled=1 WHERE profile_id=? AND password_version=-1`)
-          .run(displayName, existing.tag, salt, scryptSync(password, salt, 32).toString("hex"), existing.profile_id);
+          .run(displayName, existing.tag, salt, passwordHash.toString("hex"), existing.profile_id);
         if (updated.changes !== 1) throw new AccountError(409, "This account is no longer waiting to be reset.", "ACCOUNT_CLAIM_USED");
         const consumed = db.prepare("UPDATE account_reset_claims SET consumed_at=? WHERE profile_id=? AND consumed_at IS NULL")
           .run(timestamp, existing.profile_id);
@@ -280,19 +320,23 @@ export function createAccountService(options: AccountServiceOptions) {
         db.exec("COMMIT;");
       } catch (error) { db.exec("ROLLBACK;"); throw error; }
       const claimed = rowForProfile(existing.profile_id)!;
+      reportTrackedAccount(claimed.profile_id);
       return { ...issueSession(claimed), recoveryCode: createRecovery(claimed.profile_id) };
     }
-    ensureCapacity();
     const salt = randomBytes(16).toString("hex");
+    const passwordHash = await hashPassword(password, salt);
+    // Someone else may have taken the name while this password was being hashed.
+    if (rowForUsername(username)) throw usernameTaken();
+    ensureCapacity(admit);
     const profile = options.social.createProfile({ displayName });
     db.prepare(`INSERT INTO club_accounts(username,display_name,tag,salt,password_hash,profile_id,password_version,credential_version,password_enabled,created_at)
-      VALUES(?,?,?,?,?,?,1,1,1,?)`).run(username, displayName, tag, salt, scryptSync(password, salt, 32).toString("hex"), profile.credential.profileId, now());
+      VALUES(?,?,?,?,?,?,1,1,1,?)`).run(username, displayName, tag, salt, passwordHash.toString("hex"), profile.credential.profileId, now());
     const row = rowForUsername(username)!;
-    if (tag) reconcileClub();
+    if (tag) reportTrackedAccount(row.profile_id);
     return { ...adoptInitialCredential(row, profile.credential.token), recoveryCode: createRecovery(row.profile_id) };
   };
 
-  const login = (input: unknown) => {
+  const login = async (input: unknown) => {
     const body = input as Record<string, unknown> | null;
     const username = nameOf(body?.username).toLowerCase();
     const password = typeof body?.password === "string" && body.password.length <= 128 ? body.password : "";
@@ -301,18 +345,21 @@ export function createAccountService(options: AccountServiceOptions) {
       throw new AccountError(409, "This account was reset. Use Create account to choose a new password.", "ACCOUNT_RECLAIM_REQUIRED");
     }
     if (row && row.password_version < 1) throw new AccountError(409, "This legacy account requires an administrator reset.", "LEGACY_PASSWORD_MIGRATION_REQUIRED");
-    const hash = scryptSync(password, row?.salt || "invalid-account-salt", 32);
+    const hash = await hashPassword(password, row?.salt || "invalid-account-salt");
     const stored = Buffer.from(row?.password_hash || "00".repeat(32), "hex");
     if (!row || stored.length !== hash.length || !timingSafeEqual(hash, stored)) throw new AccountError(401, "The player name or password is incorrect.", "INVALID_CREDENTIALS");
     if (!row.password_enabled) throw new AccountError(409, "This account uses a connected sign-in provider.", "PASSWORD_NOT_ENABLED");
-    const response = issueSession(row);
+    // A password changed while this one was being checked must not open a session.
+    const current = rowForProfile(row.profile_id);
+    if (!current || current.password_hash !== row.password_hash) throw new AccountError(401, "The player name or password is incorrect.", "INVALID_CREDENTIALS");
+    const response = issueSession(current);
     const recovery = db.prepare("SELECT 1 FROM account_recovery WHERE profile_id=?").get(row.profile_id);
     return recovery ? response : { ...response, recoveryCode: createRecovery(row.profile_id) };
   };
-  const register = (input: unknown) => {
+  const register = async (input: unknown, admit?: AdmitAccount) => {
     const body = input as Record<string, unknown> | null;
     const displayName = nameOf(body?.displayName);
-    return addPasswordAccount(displayName, passwordOf(body?.password, displayName), tagOf(body?.tag), body?.resetCode);
+    return addPasswordAccount(displayName, passwordOf(body?.password, displayName), tagOf(body?.tag), body?.resetCode, admit);
   };
   const forProfile = (profileId: string) => {
     const row = rowForProfile(profileId);
@@ -323,7 +370,7 @@ export function createAccountService(options: AccountServiceOptions) {
     return row ? { account: accountOf(row), collection: parseCollection(row.collection_json) } : null;
   };
   const touchSession = (token: string) => {
-    db.prepare("UPDATE account_sessions SET last_used_at=? WHERE token_hash=? AND revoked_at IS NULL").run(now(), sha256(token));
+    db.prepare("UPDATE account_sessions SET last_used_at=? WHERE token_hash=? AND revoked_at IS NULL AND last_used_at<?").run(now(), sha256(token), now() - SESSION_TOUCH_MS);
   };
   const logout = (token: string) => {
     const tokenHash = sha256(token);
@@ -344,38 +391,43 @@ export function createAccountService(options: AccountServiceOptions) {
     options.social.revokeCredentials(profileId, "account-session");
     db.prepare("UPDATE account_sessions SET revoked_at=? WHERE profile_id=? AND revoked_at IS NULL").run(timestamp, profileId);
   };
-  const recover = (input: unknown) => {
+  const recover = async (input: unknown) => {
     const body = input as Record<string, unknown> | null;
     const username = nameOf(body?.username).toLowerCase();
     const code = typeof body?.recoveryCode === "string" ? body.recoveryCode.trim().toUpperCase() : "";
     const newPassword = passwordOf(body?.newPassword);
     const row = rowForUsername(username);
-    const recovery = row ? db.prepare("SELECT code_hash,used_at FROM account_recovery WHERE profile_id=?").get(row.profile_id) as { code_hash: string; used_at: number | null } | undefined : undefined;
-    if (!row || !recovery || recovery.used_at !== null || !sameHex(recoveryHash(code || "invalid-recovery-code"), recovery.code_hash)) {
-      throw new AccountError(401, "The player name or recovery code is incorrect.", "INVALID_RECOVERY_CODE");
-    }
+    const codeIsValid = (profileId: string) => {
+      const recovery = db.prepare("SELECT code_hash,used_at FROM account_recovery WHERE profile_id=?").get(profileId) as { code_hash: string; used_at: number | null } | undefined;
+      return Boolean(recovery && recovery.used_at === null && sameHex(recoveryHash(code || "invalid-recovery-code"), recovery.code_hash));
+    };
+    const invalidCode = () => new AccountError(401, "The player name or recovery code is incorrect.", "INVALID_RECOVERY_CODE");
+    if (!row || !codeIsValid(row.profile_id)) throw invalidCode();
     const salt = randomBytes(16).toString("hex");
+    const passwordHash = await hashPassword(newPassword, salt);
+    // The code works once, even when two requests carry it at the same moment.
+    if (!codeIsValid(row.profile_id)) throw invalidCode();
     revokeAll(row.profile_id);
     db.exec("BEGIN IMMEDIATE;");
     try {
       db.prepare("UPDATE club_accounts SET salt=?,password_hash=?,password_version=1,password_enabled=1,credential_version=credential_version+1 WHERE profile_id=?")
-        .run(salt, scryptSync(newPassword, salt, 32).toString("hex"), row.profile_id);
+        .run(salt, passwordHash.toString("hex"), row.profile_id);
       db.prepare("UPDATE account_recovery SET used_at=? WHERE profile_id=?").run(now(), row.profile_id);
       db.exec("COMMIT;");
     } catch (error) { db.exec("ROLLBACK;"); throw error; }
     const response = issueSession(rowForProfile(row.profile_id)!);
     return { ...response, recoveryCode: createRecovery(row.profile_id) };
   };
-  const rotateRecovery = (profileId: string, input: unknown) => {
+  const rotateRecovery = async (profileId: string, input: unknown) => {
     const body = input as Record<string, unknown> | null;
     const password = typeof body?.password === "string" && body.password.length <= 128 ? body.password : "";
     const row = rowForProfile(profileId);
     if (!row || !row.password_enabled || row.password_version < 1) {
       throw new AccountError(409, "This account does not use a custom password recovery code.", "PASSWORD_NOT_ENABLED");
     }
-    const hash = scryptSync(password, row.salt || "invalid-account-salt", 32);
+    const hash = await hashPassword(password, row.salt || "invalid-account-salt");
     const stored = Buffer.from(row.password_hash || "00".repeat(32), "hex");
-    if (stored.length !== hash.length || !timingSafeEqual(hash, stored)) {
+    if (stored.length !== hash.length || !timingSafeEqual(hash, stored) || rowForProfile(profileId)?.password_hash !== row.password_hash) {
       throw new AccountError(401, "The current password is incorrect.", "INVALID_CREDENTIALS");
     }
     return { recoveryCode: createRecovery(profileId) };
@@ -384,31 +436,37 @@ export function createAccountService(options: AccountServiceOptions) {
     try { return [tagOf(value)].filter((tag): tag is string => tag !== null); } catch { return []; }
   }));
   // A reset account nobody has reclaimed yet cannot be signed in to; it only keeps a friend's tag tracked.
-  const isPlaceholder = (row: AccountRow) => row.password_version === -1 && providersFor(row.profile_id).length === 0
+  const isPlaceholder = (row: Pick<AccountRow, "password_version" | "profile_id">) => row.password_version === -1 && providersFor(row.profile_id).length === 0
     && !db.prepare("SELECT 1 FROM account_sessions WHERE profile_id=?").get(row.profile_id);
-  const reconcileClub = () => {
-    if (clubTags.size < 2) return;
-    const members: string[] = [];
-    for (const tag of clubTags) {
-      const holders = db.prepare("SELECT * FROM club_accounts WHERE tag=? ORDER BY created_at, rowid").all(tag) as unknown as AccountRow[];
-      const owner = holders.find((row) => !isPlaceholder(row));
-      if (!owner) continue;
-      members.push(owner.profile_id);
-      // Once the real player has an account, their stand-in would only show up as a duplicate friend.
-      for (const stale of holders.filter(isPlaceholder)) {
-        db.prepare("DELETE FROM account_reset_claims WHERE profile_id=?").run(stale.profile_id);
-        db.prepare("DELETE FROM account_recovery WHERE profile_id=?").run(stale.profile_id);
-        db.prepare("DELETE FROM club_accounts WHERE profile_id=?").run(stale.profile_id);
-        options.social.deleteProfile(stale.profile_id);
+  // Owners are recorded once, from whoever holds each tag on the first start with this table. A tag nobody
+  // held by then never gets an owner, because a later claim cannot be told apart from an impostor's.
+  const recordClubOwners = () => {
+    if (db.prepare("SELECT 1 FROM club_account_meta WHERE key='club_owners_recorded'").get()) return;
+    const linksExist = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='tracker_profile_tag_links'").get());
+    const linkedSince = linksExist ? db.prepare("SELECT min(started_at) AS since FROM tracker_profile_tag_links WHERE profile_id=? AND player_tag=? AND ended_at IS NULL") : null;
+    const since = (row: AccountRow) => Number(linkedSince?.get(row.profile_id, row.tag)?.since ?? row.created_at);
+    db.exec("BEGIN IMMEDIATE;");
+    try {
+      for (const tag of clubTags) {
+        const holders = db.prepare("SELECT * FROM club_accounts WHERE tag=? ORDER BY created_at, rowid").all(tag) as unknown as AccountRow[];
+        const owner = holders.filter((row) => !isPlaceholder(row)).sort((left, right) => since(left) - since(right) || left.created_at - right.created_at)[0] ?? holders[0];
+        if (owner) db.prepare("INSERT OR IGNORE INTO club_tag_owners(tag,profile_id,recorded_at) VALUES(?,?,?)").run(tag, owner.profile_id, now());
       }
-    }
+      db.prepare("INSERT INTO club_account_meta(key,value) VALUES('club_owners_recorded',?)").run(String(now()));
+      db.exec("COMMIT;");
+    } catch (error) { db.exec("ROLLBACK;"); throw error; }
+  };
+  const reconcileClub = () => {
+    recordClubOwners();
+    const members = (db.prepare("SELECT o.tag,o.profile_id FROM club_tag_owners o JOIN club_accounts a ON a.profile_id=o.profile_id AND a.tag=o.tag").all() as Array<{ tag: string; profile_id: string }>)
+      .filter((owner) => clubTags.has(owner.tag) && !isPlaceholder(rowForProfile(owner.profile_id)!)).map((owner) => owner.profile_id);
     for (const left of members) for (const right of members) if (left < right) options.social.ensureFriendship(left, right);
   };
   const updateTag = (profileId: string, value: unknown) => {
     const tag = tagOf(value);
     const changed = db.prepare("UPDATE club_accounts SET tag=? WHERE profile_id=?").run(tag, profileId);
     if (changed.changes !== 1) throw new AccountError(404, "Account not found.", "ACCOUNT_NOT_FOUND");
-    reconcileClub();
+    reportTrackedAccount(profileId);
     return accountOf(rowForProfile(profileId)!);
   };
   // An account is shown under the in-game name of the tag it tracks, so nobody types a name for themselves.
@@ -419,17 +477,19 @@ export function createAccountService(options: AccountServiceOptions) {
     if (name === "Player" || name === row.display_name) return accountOf(row);
     db.prepare("UPDATE club_accounts SET display_name=? WHERE profile_id=?").run(name, profileId);
     options.social.setDisplayName(profileId, name);
+    reportTrackedAccount(profileId);
     return accountOf(rowForProfile(profileId)!);
   };
   options.social.setDisplayNameGuard((profileId) => Boolean(rowForProfile(profileId)));
   // Accounts that imported a profile before names followed the tag pick their in-game name up here.
-  for (const row of rows()) {
-    if (!row.tag || isPlaceholder(row)) continue;
-    try {
-      const profile = parseCollection(row.collection_json)?.profile;
-      if (profile && profile.tag === row.tag) setPlayerName(row.profile_id, profile.name);
-    } catch { /* An unreadable saved collection must not stop the server from starting. */ }
-  }
+  // An unreadable saved collection must not stop the server from starting, so only valid JSON is read.
+  const outdatedNames = db.prepare(`SELECT profile_id,password_version,name FROM (
+      SELECT profile_id,password_version,display_name,tag,
+        CASE WHEN json_valid(collection_json) THEN json_extract(collection_json,'$.profile.name') END AS name,
+        CASE WHEN json_valid(collection_json) THEN json_extract(collection_json,'$.profile.tag') END AS imported_tag
+      FROM club_accounts WHERE tag IS NOT NULL AND collection_json IS NOT NULL
+    ) WHERE imported_tag=tag AND name<>display_name`).all() as Array<{ profile_id: string; password_version: number; name: string }>;
+  for (const row of outdatedNames) if (!isPlaceholder(row)) setPlayerName(row.profile_id, row.name);
   reconcileClub();
   const saveCollection = (profileId: string, input: unknown) => {
     const collection = options.normalizeCollection(input);
@@ -475,7 +535,7 @@ export function createAccountService(options: AccountServiceOptions) {
     if (consumed.changes !== 1) throw new AccountError(400, "Google sign-in challenge was already used. Try again.", "GOOGLE_CHALLENGE_USED");
     return challenge as { nonce: string; expiresAt: number };
   };
-  const googleLogin = async (input: unknown, linkProfileId?: string) => {
+  const googleLogin = async (input: unknown, linkProfileId?: string, admit?: AdmitAccount) => {
     if (!googleClientId) throw new AccountError(503, "Google sign-in is not configured on this server.", "GOOGLE_NOT_CONFIGURED");
     const body = input as Record<string, unknown> | null;
     const idToken = typeof body?.credential === "string" && body.credential.length <= 20_000 ? body.credential : "";
@@ -501,7 +561,7 @@ export function createAccountService(options: AccountServiceOptions) {
       return issueSession(rowForProfile(linkProfileId)!);
     }
     if (existing) return issueSession(rowForProfile(existing.profile_id)!);
-    ensureCapacity();
+    ensureCapacity(admit);
     const displayName = providerNameOf(claims.name);
     const username = `google_${sha256(claims.sub).slice(0, 20)}`;
     const profile = options.social.createProfile({ displayName });
@@ -523,7 +583,12 @@ export function createAccountService(options: AccountServiceOptions) {
       google: googleClientId ? { enabled: true, clientId: googleClientId } : { enabled: false },
       apple: { enabled: false, reason: "Apple web sign-in requires typically paid Apple Developer Program access plus an associated Apple-platform App ID and Services ID." },
     }),
-    list: () => rows().map(accountOf), close: () => db.close(),
+    list: () => rows().map(accountOf),
+    listTracked: () => (db.prepare("SELECT profile_id,display_name,tag FROM club_accounts WHERE tag IS NOT NULL ORDER BY rowid").all() as Array<{ profile_id: string; display_name: string; tag: string }>)
+      .map((row): TrackedAccount => ({ profileId: row.profile_id, displayName: row.display_name, tag: row.tag })),
+    /** Called with an account's tag and name whenever either changes; null once it tracks no tag. */
+    onTrackedAccountChange: (listener: (profileId: string, account: TrackedAccount | null) => void) => { trackedAccountListener = listener; },
+    close: () => db.close(),
   };
 }
 

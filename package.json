@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build:packages": "pnpm --filter @draft-royale/shared build",
+    "build:packages": "pnpm --filter @draft-royale/shared --filter @draft-royale/ledger build",
     "prepare:web-assets": "node scripts/link-web-assets.mjs",
     "dev": "pnpm prepare:web-assets && pnpm build:packages && pnpm --parallel --filter @draft-royale/server --filter @draft-royale/web dev",
     "dev:server": "pnpm build:packages && pnpm --filter @draft-royale/server dev",

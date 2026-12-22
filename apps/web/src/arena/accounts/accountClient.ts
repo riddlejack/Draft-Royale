@@ -1,4 +1,4 @@
-import type { ArenaCollection, ArenaCollectionImportResponse, SocialCredential } from "@draft-royale/shared";
+import type { ArenaCollection, SocialCredential } from "@draft-royale/shared";
 import { readSocialIdentity } from "../socialClient";
 
 export interface ClubAccount {
@@ -84,8 +84,6 @@ export const onAccountChange = (listener: () => void) => {
   window.addEventListener("storage", onStorage);
   return () => { window.removeEventListener(ACCOUNT_CHANGED_EVENT, listener); window.removeEventListener("storage", onStorage); };
 };
-export const collectionStorageKey = (profileId: string) => `collection:${profileId}`;
-export const collectionDirtyKey = (profileId: string) => `collection-dirty:${profileId}`;
 
 export const getProviderConfig = () => accountRequest<ProviderConfig>("/providers");
 export const getAccountSession = (token: string) => accountRequest<AccountSession>("/session", { token });
@@ -97,8 +95,6 @@ export const recoverAccount = (username: string, recoveryCode: string, newPasswo
 export const rotateAccountRecovery = (token: string, password: string) => accountRequest<{ recoveryCode: string }>("/recovery/rotate", { body: { password }, token });
 export const logoutAccount = (token: string) => accountRequest<{ ok: true }>("/logout", { body: {}, token });
 export const updateAccountTag = (token: string, tag: string | null) => accountRequest<{ account: ClubAccount; collection?: ArenaCollection; importError?: string }>("/profile", { method: "PATCH", body: { tag }, token });
-export const saveAccountCollection = (token: string, collection: ArenaCollection) => accountRequest<{ collection: ArenaCollection }>("/collection", { method: "PUT", body: { collection }, token });
-export const importAccountCollection = (token: string) => accountRequest<ArenaCollectionImportResponse & { account?: ClubAccount }>("/collection/import", { body: {}, token });
 export const createGoogleChallenge = () => accountRequest<{ state: string; nonce: string; expiresAt: string }>("/google/challenge", { body: {} });
 export const finishGoogleSignIn = (credential: string, state: string, token?: string) => accountRequest<AccountSession>("/google", {
   body: { credential, state, ...(token ? { action: "link" } : {}) }, token,

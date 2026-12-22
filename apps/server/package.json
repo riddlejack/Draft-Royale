@@ -14,10 +14,13 @@
     "test": "pnpm -w build:packages && vitest run src"
   },
   "dependencies": {
+    "@draft-royale/ledger": "workspace:*",
     "@draft-royale/shared": "workspace:*",
+    "@resvg/resvg-js": "2.6.2",
     "cors": "^2.8.5",
     "express": "^5.2.1",
     "google-auth-library": "^10.9.1",
+    "jpeg-js": "0.4.4",
     "zod": "^4.2.1"
   },
   "devDependencies": {

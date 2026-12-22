@@ -1,22 +1,13 @@
-import express, { type RequestHandler } from "express";
+import express from "express";
+import { createRateLimiter, ipKey, rateLimitBy } from "../rate-limit.js";
 import type { SocialService } from "../social/service.js";
 import { DeckError, type DeckService } from "./service.js";
 
 export function createDeckRouter(service: DeckService, social: SocialService, seeds: () => unknown): express.Router {
   const router = express.Router();
-  const buckets = new Map<string, { at: number; count: number }>();
-  const guard: RequestHandler = (request, response, next) => {
-    response.setHeader("Cache-Control", "no-store");
-    const time = Date.now();
-    if (buckets.size > 2000) for (const [key, bucket] of buckets) if (time - bucket.at > 60000) buckets.delete(key);
-    const key = request.ip ?? "local";
-    const bucket = buckets.get(key);
-    if (!bucket || time - bucket.at > 60000) buckets.set(key, { at: time, count: 1 });
-    else if (++bucket.count > 240) { response.status(429).json({ error: "Too many library requests. Try again shortly." }); return; }
-    next();
-  };
+  const guard = rateLimitBy(createRateLimiter({ maximum: 240, windowMs: 60_000 }), (request) => [ipKey(request.ip)], "Too many library requests. Try again shortly.");
   const auth = (header?: string) => social.authenticate(header?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() ?? "");
-  router.use("/api/decks", guard);
+  router.use("/api/decks", (_request, response, next) => { response.setHeader("Cache-Control", "no-store"); next(); }, guard);
   router.get("/api/decks/seeds", (_request, response) => response.json(seeds()));
   router.get("/api/decks/community", (request, response) => {
     if (!request.header("authorization")) { response.json({ decks: [] }); return; }

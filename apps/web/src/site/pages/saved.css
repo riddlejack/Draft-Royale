@@ -1,0 +1,8 @@
+@layer pages {
+  .sv-grid { display: grid; gap: var(--gap); grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); }
+  .sv-tools { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); } .sv-tools > :last-child:not(:first-child).icon { margin-left: auto; }
+  .sv-duel { display: grid; gap: 10px; grid-template-columns: minmax(0,1fr); } .sv-duel strong { font-size: 16px; font-weight: 900; }
+  .sv-undo { position: fixed; z-index: 50; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); translate: -50% 0; display: flex; align-items: center; gap: 16px; max-width: calc(100vw - 32px); padding: 6px 8px 6px 18px; border-radius: 99px; background: var(--text); color: var(--ink); font-weight: 800; box-shadow: var(--shadow); } .sv-undo button { min-height: 38px; padding: 0 16px; border-radius: 99px; background: var(--ink); color: var(--text); font-weight: 800; cursor: pointer; }
+  .sv-name { height: 52px; padding: 0 14px; border-radius: 12px; border: 2px solid var(--line-strong); background: #0a1422cc; color: var(--text); outline: 0; font: 800 17px var(--body); } .sv-name:focus { border-color: var(--gold); }
+}
+@media (max-width: 720px) { .sv-undo { bottom: calc(84px + env(safe-area-inset-bottom)) !important; } }

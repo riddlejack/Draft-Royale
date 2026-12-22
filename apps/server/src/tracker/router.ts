@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import express, { type NextFunction, type Request, type RequestHandler, type Response, type Router } from "express";
+import { createRateLimiter, ipKey, rateLimitBy } from "../rate-limit.js";
 import type { AuthenticatedSocialProfile, SocialService } from "../social/service.js";
 import { SocialError } from "../social/service.js";
 import type { TrackerService } from "./service.js";
@@ -28,24 +29,12 @@ const queryTzOffset = (value: unknown) => {
 
 export const createTrackerRouter = (tracker: TrackerService, social: SocialService): Router => {
   const router = express.Router();
-  const rateBuckets = new Map<string, { count: number; resetsAt: number }>();
-  const rateLimit: RequestHandler = (request, response, next) => {
-    const timestamp = Date.now();
-    if (rateBuckets.size > 2_048) for (const [key, bucket] of rateBuckets) if (bucket.resetsAt <= timestamp) rateBuckets.delete(key);
+  // The signed-in limit is per session; the wider one per connection stops made-up tokens from dodging it.
+  const sessionBudget = rateLimitBy(createRateLimiter({ maximum: 100, windowMs: 10_000 }), (request) => {
     const bearer = request.header("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim();
-    const key = bearer ? `auth:${createHash("sha256").update(bearer).digest("hex")}` : `ip:${request.ip}`;
-    let bucket = rateBuckets.get(key);
-    if (!bucket || bucket.resetsAt <= timestamp) {
-      bucket = { count: 0, resetsAt: timestamp + 10_000 };
-      rateBuckets.set(key, bucket);
-    }
-    bucket.count += 1;
-    if (bucket.count > 100) {
-      response.status(429).json({ error: "Too many tracker requests", code: "RATE_LIMITED" });
-      return;
-    }
-    next();
-  };
+    return [bearer ? `auth:${createHash("sha256").update(bearer).digest("hex")}` : `ip:${ipKey(request.ip)}`];
+  }, "Too many tracker requests");
+  const connectionBudget = rateLimitBy(createRateLimiter({ maximum: 400, windowMs: 10_000 }), (request) => [ipKey(request.ip)], "Too many tracker requests");
   const authenticated = (handler: (auth: AuthenticatedSocialProfile, scope: ReadonlySet<string>, request: Request, response: Response) => unknown): RequestHandler =>
     (request, response, next) => {
       try {
@@ -58,9 +47,9 @@ export const createTrackerRouter = (tracker: TrackerService, social: SocialServi
     response.setHeader("Cache-Control", "no-store");
     response.setHeader("Vary", "Authorization");
     next();
-  }, rateLimit);
+  }, connectionBudget, sessionBudget);
 
-  router.get("/api/tracker/status", authenticated((_auth, _scope, _request, response) => response.json({ status: tracker.getStatus() })));
+  router.get("/api/tracker/status", authenticated((_auth, scope, _request, response) => response.json({ status: tracker.getStatus(scope) })));
   router.get("/api/tracker/summary", authenticated((auth, scope, request, response) => response.json({ summary: tracker.getSummary({
     actorProfileId: auth.profile.id,
     visibleProfileIds: scope,

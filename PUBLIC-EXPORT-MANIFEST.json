@@ -1,0 +1,1066 @@
+{
+  "sourceRevision": "4113351c6db781d9d7a75ef2b04dbab253e05517",
+  "assetPolicy": "neutral-placeholder-only",
+  "files": [
+    {
+      "path": ".gitignore",
+      "sha256": "d62a27d0254b19600c4603293a8eeaa5c700e0a54773ae6441ceae694b127b75"
+    },
+    {
+      "path": "apps/crawler/package.json",
+      "sha256": "f6257252fea126706afaac786029d163481f61cc9efc8912425fc1debfa5502d"
+    },
+    {
+      "path": "apps/crawler/src/import-tracker.test.ts",
+      "sha256": "a1973b686839d456498c5ee9e04e93e91889f367318437b9d496a9c3c3b3c27f"
+    },
+    {
+      "path": "apps/crawler/src/import-tracker.ts",
+      "sha256": "a7f1aca59fba77f3ee85e97b3ca338c772c672ea57975e38f6820af3daaf7f63"
+    },
+    {
+      "path": "apps/crawler/src/index.ts",
+      "sha256": "f836ea2df2fc1a1777323435c275cd16d0ff17a34e41e5011c394cdfa07cfcd6"
+    },
+    {
+      "path": "apps/crawler/src/rebuild-pilots.ts",
+      "sha256": "778db54b8a8173f33227b54c70f655e2fca597bbe398202b301e34274c1a0fea"
+    },
+    {
+      "path": "apps/crawler/tsconfig.json",
+      "sha256": "3500ad4b52c2917a8020863cb91b79da73b9bb7a225419932ee27287b0085bea"
+    },
+    {
+      "path": "apps/server/package.json",
+      "sha256": "ce09de32711bed62beb94ac1e439e84d71d6a66c92bf71a29806a684ae92a69c"
+    },
+    {
+      "path": "apps/server/src/accounts/accounts.test.ts",
+      "sha256": "bea0e1ff7ca2acd5bad7e751eaa261539a8ee24efae5cd4e5e5250ebff630ffc"
+    },
+    {
+      "path": "apps/server/src/accounts/password-hash.ts",
+      "sha256": "79634141a860c6a1ec3cea41e79304bc6cca465b27608acf2d11870e7f484a61"
+    },
+    {
+      "path": "apps/server/src/accounts/router.ts",
+      "sha256": "2fc89564a656a0df0181a2ac36845c0571ff3920820923ddec5d7f763b6f500e"
+    },
+    {
+      "path": "apps/server/src/accounts/service.ts",
+      "sha256": "db1926c07dc2850b60d9acef941aee4dd677e2d9b6d334cca51cfc8fac0aeb4b"
+    },
+    {
+      "path": "apps/server/src/arena/arena.test.ts",
+      "sha256": "2fa591db19ebfbe13815e614c5c8a797a50ce1a7862af45bc6e3d42df2a0fc0d"
+    },
+    {
+      "path": "apps/server/src/arena/blind.test.ts",
+      "sha256": "a9f873561c9edf27fb52d82e7759d038d3af81b3c484d623a7098093f6727f4c"
+    },
+    {
+      "path": "apps/server/src/arena/collection-import-router.ts",
+      "sha256": "b09ae54e34455e199a8152c640fd858668200f9f92185d9ba016f5f9ca9ef4a3"
+    },
+    {
+      "path": "apps/server/src/arena/collection-import.test.ts",
+      "sha256": "7b06a466f075ebdfef8f132f6aa72d2ea02f0227feb8533ef2c4ff63d6bedf01"
+    },
+    {
+      "path": "apps/server/src/arena/collection-import.ts",
+      "sha256": "aa0ade7fb2b47f4b44cd336df7caa022c4100372499d44447ec77dff0b86abaa"
+    },
+    {
+      "path": "apps/server/src/arena/formats.test.ts",
+      "sha256": "1d50cb543332aeed404954389716041b47beec644b24bc4e43a6b8d93645d5a7"
+    },
+    {
+      "path": "apps/server/src/arena/index.ts",
+      "sha256": "70b92a8a006e1b6fcf75ad5affe6b946900af762597c6374d48997e64ba9fe22"
+    },
+    {
+      "path": "apps/server/src/arena/pool.ts",
+      "sha256": "f8c3bb43274e63581c5703cac3542dbc640d9bbe4b7c647ffb94db62a6603e01"
+    },
+    {
+      "path": "apps/server/src/arena/room-cleanup.test.ts",
+      "sha256": "e99ae5688f5fef5aa0c945d83031c9cff7c3442a10cbc35c982b7f3ce3abb304"
+    },
+    {
+      "path": "apps/server/src/arena/room-cleanup.ts",
+      "sha256": "b826018432c58e22dbf2ef583c12a09f1dd2dd9d131c65601b09f68de93d80a7"
+    },
+    {
+      "path": "apps/server/src/arena/router.test.ts",
+      "sha256": "ea8ccddb082918755b23fb292334a1e9d86366a4964de86564de4445f4c70893"
+    },
+    {
+      "path": "apps/server/src/arena/router.ts",
+      "sha256": "179ad18de73fe8ebca63ae77456095da0dc3f2ea18a62ce8d9d1d820bc78315e"
+    },
+    {
+      "path": "apps/server/src/arena/service.ts",
+      "sha256": "379fef25d11bf92e3ecc13711defe3336bbf5fc933ff5c4dfb5b04950e0415ba"
+    },
+    {
+      "path": "apps/server/src/arena/twists.test.ts",
+      "sha256": "ea9ee94d23f25fae0e45e2ad9802c49668442a1bdd1deb88e39ea8d343d7a5e0"
+    },
+    {
+      "path": "apps/server/src/cards/art.ts",
+      "sha256": "03dac3a71ea7f3f838de7d2ec1b58801b0ec333100debe09f0f53568c2c265fb"
+    },
+    {
+      "path": "apps/server/src/cards/cards.test.ts",
+      "sha256": "dcb1b4a8fd8a4786e18970045b650df847e86ad32b7ac4dbe273de27ca046263"
+    },
+    {
+      "path": "apps/server/src/cards/index.ts",
+      "sha256": "cad80f13069919067615cefdb352faec9b2abca4a8c7eb8a572d5b376fc1c6cd"
+    },
+    {
+      "path": "apps/server/src/cards/keeper.ts",
+      "sha256": "0dbdeb9700bd2c0480895de8c1f324b13b7717fb08d902031c88a6f07f5642d7"
+    },
+    {
+      "path": "apps/server/src/config.ts",
+      "sha256": "238c6c4e413a305011ac1be7943767fa255a2239a4f3e5105a593f9e7e6408df"
+    },
+    {
+      "path": "apps/server/src/decks/decks.test.ts",
+      "sha256": "83f832a4454b121d931fca61252979dafc941395f137b364d7b953503359665c"
+    },
+    {
+      "path": "apps/server/src/decks/router.ts",
+      "sha256": "1d66672664207cdf9ee3ca46aff761adfe02d6989affdb14d916f30e49246322"
+    },
+    {
+      "path": "apps/server/src/decks/service.ts",
+      "sha256": "41a8c30e37f55e11d8d632dee3de3f1a5980c7a39ad5d1791b5351c2e1a56dc6"
+    },
+    {
+      "path": "apps/server/src/index.ts",
+      "sha256": "ef62f0e5502ef2c7bd301afbdeab17d6bf2b438011416c484d389a05d58807d4"
+    },
+    {
+      "path": "apps/server/src/mirror/API.md",
+      "sha256": "e0e598b318f1e1e69b1e5cbd7be4f0240e6c00448c1f3f0efc1957f6d8a935ba"
+    },
+    {
+      "path": "apps/server/src/mirror/index.ts",
+      "sha256": "ce16996ea6b918eeda829652d3b8a6540be8831da29a5d5d409bf4a4ce4c06bd"
+    },
+    {
+      "path": "apps/server/src/mirror/mirror.test.ts",
+      "sha256": "39285330b7e26e3f89801dddbda14fabf173ff79da200b281fa35172e6d870b1"
+    },
+    {
+      "path": "apps/server/src/mirror/router.ts",
+      "sha256": "da87be1099819efba82a56274682fca1732732febfe6dcda5e5d471cab811c3b"
+    },
+    {
+      "path": "apps/server/src/mirror/service.ts",
+      "sha256": "5b73ebfd2f54ec9ae27e5a7131520db85fe994005f317df04a86ee7dd2edd229"
+    },
+    {
+      "path": "apps/server/src/rate-limit.test.ts",
+      "sha256": "dfca9351fa180fe25ce30115d6c91c436f705a83eb54c6128f6ee0455691d664"
+    },
+    {
+      "path": "apps/server/src/rate-limit.ts",
+      "sha256": "ce7da8e6c903e54af3d88f4ddee9cbcfb8d2919df8e0d667a4ab99ec252b1ed9"
+    },
+    {
+      "path": "apps/server/src/share/app.test.ts",
+      "sha256": "382d7e0051e276d9021dd74c072ec89c50ea31e60190b84de3ba39bbbc6da816"
+    },
+    {
+      "path": "apps/server/src/share/app.ts",
+      "sha256": "449d3e3533a14a2588d3b1e2b208411d39854ce9920ee3ddadd1d9a6e1fa4f80"
+    },
+    {
+      "path": "apps/server/src/share/delivery.ts",
+      "sha256": "9bfcb5ebd78bbf1635c8efc8970be215eba24c313e86efaa9beabbbb56e0b0fb"
+    },
+    {
+      "path": "apps/server/src/share/drafts.ts",
+      "sha256": "0df27d4d772e4e65186605c2c407da1fdbb1ec4518f16a59ad9d32bf4d0c8ca4"
+    },
+    {
+      "path": "apps/server/src/share/draw.ts",
+      "sha256": "2a06a7f21e5c732201de8838350fb44407a2c52215ab4fda608ded2eb94acebc"
+    },
+    {
+      "path": "apps/server/src/share/fonts/nunito-sans-700.ttf",
+      "sha256": "7e0776e8a354bd7b74cf941a95cb9c2705c37d6f1bb7d512d005c28552e276f5"
+    },
+    {
+      "path": "apps/server/src/share/fonts/nunito-sans-900.ttf",
+      "sha256": "5f6be4aa756ae62a577573dd01a2b2f657835f370d9ba803a666cf3bb95f5a98"
+    },
+    {
+      "path": "apps/server/src/share/fonts/NunitoSans-OFL.txt",
+      "sha256": "efbb0c9e864cef973982d9a17567e6be5c3d1759695574586f3f18c7ecca064b"
+    },
+    {
+      "path": "apps/server/src/share/images.ts",
+      "sha256": "3ffbf078c3c69d17cd7ac8298dffa949d88e7b0c66ed11ec1a2e326b6d1eca96"
+    },
+    {
+      "path": "apps/server/src/share/index.ts",
+      "sha256": "60f0e8f44538e375739a114591580272d21e2adca12af33cfc7a55d5ac478ea0"
+    },
+    {
+      "path": "apps/server/src/share/pages.ts",
+      "sha256": "4b1b2818940e8b0b431f44894cc30eb925b80f1dd7009e32af04933c4b82489b"
+    },
+    {
+      "path": "apps/server/src/share/renderer.ts",
+      "sha256": "d17743f74ca51450aa0f17af2a3c3083655908789ef9a913443e17e04d70b73f"
+    },
+    {
+      "path": "apps/server/src/share/router.ts",
+      "sha256": "4dfb7989f135b10d428d766935be3ddf0d154e2fa2aa468f38bbbbffd6f4effd"
+    },
+    {
+      "path": "apps/server/src/share/scenes.ts",
+      "sha256": "43b63f1c289955495054bf961efbb9946a34392ad38762be52c3057f230d9d07"
+    },
+    {
+      "path": "apps/server/src/share/share.test.ts",
+      "sha256": "73ef3da8a268ec90610acb71935d20f5078fd991d94189599b74a2e5205e069e"
+    },
+    {
+      "path": "apps/server/src/share/text.ts",
+      "sha256": "3a5e6f2940a63db74a8ab14b3e2a2d30c41edbbb1ac8afae651c4f630c3b958f"
+    },
+    {
+      "path": "apps/server/src/share/worker.ts",
+      "sha256": "a0a1df52a50241db79a19dd7829949faab4bb1754cdab9531114a679f8cca86e"
+    },
+    {
+      "path": "apps/server/src/site/fixes.test.ts",
+      "sha256": "4dce61744a437711c45e9ea0e9ae41cc04dbcb7c193a3e8bb7cb0fa9a51e1568"
+    },
+    {
+      "path": "apps/server/src/site/fixes.ts",
+      "sha256": "3aa8355336661aa315fe9b524821d79ccd826e3ea87945c9b6a2848dcc70afbc"
+    },
+    {
+      "path": "apps/server/src/site/history.ts",
+      "sha256": "7abf373395811ef084924fb49c936e73a46a37f6b723cea41abcab29b4054182"
+    },
+    {
+      "path": "apps/server/src/site/index.ts",
+      "sha256": "ce16996ea6b918eeda829652d3b8a6540be8831da29a5d5d409bf4a4ce4c06bd"
+    },
+    {
+      "path": "apps/server/src/site/ledger-gate.ts",
+      "sha256": "dbcc177664fd2b47b2a86401c4c15c5208840592a642a47c58c9fde76814d769"
+    },
+    {
+      "path": "apps/server/src/site/names.ts",
+      "sha256": "8a8744f5ea0565caaeba401494bb9b844a160574831ba423bc89118000002f74"
+    },
+    {
+      "path": "apps/server/src/site/numbers.test.ts",
+      "sha256": "122631f09c4f816e425392b1effb4f38f32c241c8b5c47914b2c387e26c9166e"
+    },
+    {
+      "path": "apps/server/src/site/players.ts",
+      "sha256": "c6bdb9bc9d5e39c39e01466e7b007bb9337900185f5545f1514a3e58c9ff5ac9"
+    },
+    {
+      "path": "apps/server/src/site/profiles.ts",
+      "sha256": "1938449841f25e36bded7df39e8acd7392da22358cbbef23876a2f1296504094"
+    },
+    {
+      "path": "apps/server/src/site/recommend.ts",
+      "sha256": "bc3b8c9e284cbaa0e7f9675753653662e51553f8812feb872d698ff80b3acaab"
+    },
+    {
+      "path": "apps/server/src/site/router.ts",
+      "sha256": "3571821a96aa2a3e46c9483d5f3b95da7fcbbc92b80820f31cd55307a5a25159"
+    },
+    {
+      "path": "apps/server/src/site/seeds.ts",
+      "sha256": "81b1cf86be3d5d22f21fbb523e9b974866207ca80e03df3e28c95fef99870781"
+    },
+    {
+      "path": "apps/server/src/site/service.ts",
+      "sha256": "7671016562279b6b7449d2710050202b865911d7e2549a4b9ffe461387eaa855"
+    },
+    {
+      "path": "apps/server/src/site/shelves.ts",
+      "sha256": "c69d5b29900c1e4dbd95c96e29cb617a0e1ce170337cc2ca04e9cdb651996639"
+    },
+    {
+      "path": "apps/server/src/site/site.test.ts",
+      "sha256": "03294c6e07fd9855e205500cff025688aefd21921dfb89b802e7bd29e75fba6d"
+    },
+    {
+      "path": "apps/server/src/site/steps.test.ts",
+      "sha256": "594a575d50fa9365b952ee2959e59408c43b584d1dbc91b727e966e90ff4f046"
+    },
+    {
+      "path": "apps/server/src/social/index.ts",
+      "sha256": "ce16996ea6b918eeda829652d3b8a6540be8831da29a5d5d409bf4a4ce4c06bd"
+    },
+    {
+      "path": "apps/server/src/social/router.ts",
+      "sha256": "d19a24e9d45bd53b1411750089675ab2326ada31fb5996ea88e3e57ceeb76a25"
+    },
+    {
+      "path": "apps/server/src/social/service.ts",
+      "sha256": "778f1ceba8fd0d4c40f1b8215f6eaf1baf705d5340ac949bd56623d362c186ff"
+    },
+    {
+      "path": "apps/server/src/social/social.test.ts",
+      "sha256": "1c9ee2388b11e589fd2fc490dc08d26d4a1175035039dc0d363f41cafd084c35"
+    },
+    {
+      "path": "apps/server/src/tracker/import-cli.ts",
+      "sha256": "9ef56947cb1f096c7803d85d3ba967b88a7f4cae2a7f8b789321619f944c74d0"
+    },
+    {
+      "path": "apps/server/src/tracker/index.ts",
+      "sha256": "ce16996ea6b918eeda829652d3b8a6540be8831da29a5d5d409bf4a4ce4c06bd"
+    },
+    {
+      "path": "apps/server/src/tracker/insights.test.ts",
+      "sha256": "35c6383110183a6eae1b1a2b74cb4e047e3b1e610a5bc3ed27d8973428300cbe"
+    },
+    {
+      "path": "apps/server/src/tracker/insights.ts",
+      "sha256": "e13ce3e22fdf21ca3fe4f64b951e528697ceb9a75240fb9ee419842a86865c98"
+    },
+    {
+      "path": "apps/server/src/tracker/README.md",
+      "sha256": "5f44b251ffea89933f06ff6bee6292fd276d77a6b63c4d1675e602e4a88940db"
+    },
+    {
+      "path": "apps/server/src/tracker/router.ts",
+      "sha256": "ce92c7290aefc6df077e03bc867e38b81b1293fa6865799af8416ae18d6d8af3"
+    },
+    {
+      "path": "apps/server/src/tracker/service.ts",
+      "sha256": "71f7efc0305dac2e13e3dd47e6cd7491948fac98f6973646e542fb8fce89056f"
+    },
+    {
+      "path": "apps/server/src/tracker/tally.ts",
+      "sha256": "29ec0d8f19cb97a4cdd6a3b67ebea6a32a8e066ca71927874c935d7192b6f790"
+    },
+    {
+      "path": "apps/server/src/tracker/tracker.test.ts",
+      "sha256": "7f3f5634da159c5f52b65a55843f955bd1802893c4d0e022132822eb5f87b493"
+    },
+    {
+      "path": "apps/server/tsconfig.json",
+      "sha256": "8e3115d5a1d02533fc77a1cd1a6f593798764040cb3348ca0f1e22d580f10b5b"
+    },
+    {
+      "path": "apps/server/vitest.config.ts",
+      "sha256": "e2298982a0609c4fe563d32f08569e4b7afb4c2eee0313d6f2f5989f811ba900"
+    },
+    {
+      "path": "apps/server/vitest.setup.ts",
+      "sha256": "4ab5ac94fb13d00f33770747af474bd3eba37cf876ed6e4bc2be00c183286d77"
+    },
+    {
+      "path": "apps/web/index.html",
+      "sha256": "c8d3a7f9c1cb294c8fa55a9702ec185c1d928492db8df2ba3c96c1ec471525a0"
+    },
+    {
+      "path": "apps/web/package.json",
+      "sha256": "932acdc9630129eb942602a596e92558bf6815fcd1c12401ee7c54496155320a"
+    },
+    {
+      "path": "apps/web/public/apple-touch-icon.png",
+      "sha256": "74ac373353cdce5b8f04e8d9c62405098c92deb90e352c25ee851a9002fcddc8"
+    },
+    {
+      "path": "apps/web/public/favicon.ico",
+      "sha256": "54b2ecbe87d884c3f7882bc53538eb9f987fd9fb7d05554ea2a5fe6a5c8220fb"
+    },
+    {
+      "path": "apps/web/public/favicon.svg",
+      "sha256": "031fe3516bd84e5ede42db9cef4561335c0afff08ddb760cd68fe0602fc4a566"
+    },
+    {
+      "path": "apps/web/public/icon-192.png",
+      "sha256": "0f3aaff3edd30cb2c6b8f9c2f067d7fca55cfd99e7f19a28d0a589f25ecaa242"
+    },
+    {
+      "path": "apps/web/public/icon-512.png",
+      "sha256": "a8aa9fe0bae2676aa206dff25827c45f7efac15aa63269b6760b919353f04a65"
+    },
+    {
+      "path": "apps/web/public/icon-maskable-512.png",
+      "sha256": "89cbbcdf2d9131ce7a77c78a2fd995d452843ecedb8d0a8d0846fc89597ea569"
+    },
+    {
+      "path": "apps/web/public/manifest.webmanifest",
+      "sha256": "c6b40d43bcae721791fdb3179cad11d92d05150481e1cdd194cc3a8096d93b31"
+    },
+    {
+      "path": "apps/web/public/sw.js",
+      "sha256": "915d19d86033682c0bae11d4d9ab30c1eab5c05cf30e633e036d4b74c634a6a7"
+    },
+    {
+      "path": "apps/web/src/arena/accounts/accountClient.ts",
+      "sha256": "b8e6c0a89b16d35b3035f08571c86ff66a40b3ecdbfc2bb956984f3e8050573d"
+    },
+    {
+      "path": "apps/web/src/arena/accounts/AccountControl.tsx",
+      "sha256": "42b93ede65aa93a974b36041e1a76d7e3fab503fe1b3b04a87e772baf3e2c5f6"
+    },
+    {
+      "path": "apps/web/src/arena/accounts/accounts.css",
+      "sha256": "bbbcde0752d90d028e4f5805660d724f4cc7519749a0c76d91de630e8973b85d"
+    },
+    {
+      "path": "apps/web/src/arena/arena.css",
+      "sha256": "5c038bc879a346f6a11409c0ae041b8995043e4cf0f16d1ce9cffdd8f536c3f8"
+    },
+    {
+      "path": "apps/web/src/arena/ArenaApp.tsx",
+      "sha256": "8e3e65a156822c18d3c88184e85bd040daf7b329253295ca04a659f35c0db379"
+    },
+    {
+      "path": "apps/web/src/arena/client.test.ts",
+      "sha256": "5c15b80537e67976a1a8e0b92270c3fe3914b4d13ae8a1d5b3ceb73ce92c9171"
+    },
+    {
+      "path": "apps/web/src/arena/client.ts",
+      "sha256": "10bd372147665ef62aeffbfca837ef87bc830b8aaf5d325a6ca6df147c6c323d"
+    },
+    {
+      "path": "apps/web/src/arena/clock.ts",
+      "sha256": "eacf323dc173d0154486fca26d36072cbf25e04b5e669d16d96e6875b5b8e78f"
+    },
+    {
+      "path": "apps/web/src/arena/components/ArenaCardFace.css",
+      "sha256": "ec3245d9d6fdab313baad601418693697d2cbc32284c04d8a3fdcf8463da12d2"
+    },
+    {
+      "path": "apps/web/src/arena/components/ArenaCardFace.tsx",
+      "sha256": "640ae761a94fc90863855ecbd889d633b622769b8869692abef41243fda2dbfc"
+    },
+    {
+      "path": "apps/web/src/arena/components/BoardCell.tsx",
+      "sha256": "9dab22357a0ed7a073391ca7cd40eb9930a2d65dc181b3c0d69f896dbe41ad1a"
+    },
+    {
+      "path": "apps/web/src/arena/components/CardPicker.tsx",
+      "sha256": "9e44f01f14d2d9ed3c030bdbc4b34fe2751de4849e60bc6270f92ffc60267de5"
+    },
+    {
+      "path": "apps/web/src/arena/components/CountdownBar.tsx",
+      "sha256": "5a05c65f4eb9b0a32b4c69952e32997d423d3b25e0fd9cc05ad9b3e4f99cee55"
+    },
+    {
+      "path": "apps/web/src/arena/components/DeckTray.tsx",
+      "sha256": "772ba443d98bd0589310e0c2d5914ed3ce4b691b32d36e7cd4e4cf3d486b4d84"
+    },
+    {
+      "path": "apps/web/src/arena/components/draft.test.ts",
+      "sha256": "e4c9cf1cf85ced56c5812830ce2ec38bef4812d520997d424c6ee929aff0ce7b"
+    },
+    {
+      "path": "apps/web/src/arena/components/FinishScreen.tsx",
+      "sha256": "4a4ba94deb4ee0e3cd58292920615a9270864e8553454e6a044254f5f33525c4"
+    },
+    {
+      "path": "apps/web/src/arena/components/flights.ts",
+      "sha256": "66d13db3a9307fbb72bc0622f50019439473087636290fb5c70df13f0a8cb663"
+    },
+    {
+      "path": "apps/web/src/arena/components/predict.ts",
+      "sha256": "3823c2512dddd5a227182e736e3bf68b2bed1781b77a26e8386223f7633c1226"
+    },
+    {
+      "path": "apps/web/src/arena/components/qr.ts",
+      "sha256": "d4c88ae5066ca9e4d485b06a91f7ccb704b38fb6ecc0082a332a9de46a60a82c"
+    },
+    {
+      "path": "apps/web/src/arena/components/QrCode.tsx",
+      "sha256": "620ee260b8687457a0e939861ef13b579f6d0219cdd6b806b0fb5d2351515a67"
+    },
+    {
+      "path": "apps/web/src/arena/components/rules.ts",
+      "sha256": "24fba3393f2f3ba8fccbb0e499f3fffff84e03bc0855d41ce754767a6a7fd8d2"
+    },
+    {
+      "path": "apps/web/src/arena/components/share.ts",
+      "sha256": "efe3c8f70820a4f033bed25c94f6d0ea83ed41677bec724ef2a4e5c21677222f"
+    },
+    {
+      "path": "apps/web/src/arena/components/useArenaRoom.ts",
+      "sha256": "d29001e0ca49e000bf5a289465f7edfe10807441a5e27766bbc78bf5b7bf6e21"
+    },
+    {
+      "path": "apps/web/src/arena/decks/deckApi.ts",
+      "sha256": "378e69478563731124cfb01a5b68e131230043025b3a730b327a3e59e1048b02"
+    },
+    {
+      "path": "apps/web/src/arena/decks/deckForms.ts",
+      "sha256": "331e751737e6e5c5ed78ef2c016ece807cc2ff0c5ad3c9d01273b689b43d902e"
+    },
+    {
+      "path": "apps/web/src/arena/decks/decks.test.ts",
+      "sha256": "694b0b4e5b102facd6c6b4da336c4573a828f2da22bff7c401ab12dfe8e53235"
+    },
+    {
+      "path": "apps/web/src/arena/decks/deckUtils.test.ts",
+      "sha256": "edf448479eadbf122b4185d57f6dbd44bd41334ddcdc5a38eb0dc739d60cab41"
+    },
+    {
+      "path": "apps/web/src/arena/decks/deckUtils.ts",
+      "sha256": "eed4701c3f3d6f4e71cdf19a20847cf77b9ad0a85e2670ff45374f163b4469ba"
+    },
+    {
+      "path": "apps/web/src/arena/decks/mirror/mirrorClient.test.ts",
+      "sha256": "4d60e2ff1428a17b3daf68f0ca218f17199d19058582abb1272c04ccd76589d6"
+    },
+    {
+      "path": "apps/web/src/arena/decks/mirror/mirrorClient.ts",
+      "sha256": "de93f6fed857b42bcc99491d20f3470f08eaead2879a2a5703eb0bfc71503f8f"
+    },
+    {
+      "path": "apps/web/src/arena/decks/mirror/MirrorRoom.tsx",
+      "sha256": "bc1df19ac6c0c8220fe616d1990832995d6768276c6877d16e1452f314fbabf9"
+    },
+    {
+      "path": "apps/web/src/arena/decks/reels.ts",
+      "sha256": "52df301127837c40c7b35eda146ba41d34627749c5c2fac65fb74cc272788753"
+    },
+    {
+      "path": "apps/web/src/arena/decks/roulette.ts",
+      "sha256": "e65e54d02c982eedc08a71ce3862351f431b665e253d0b65255d77aa7415e263"
+    },
+    {
+      "path": "apps/web/src/arena/decks/savedDecks.test.ts",
+      "sha256": "5edfc83925466bd7260d037822af183422f0ebd11fe1e29ff9d6ffb5efccfbb5"
+    },
+    {
+      "path": "apps/web/src/arena/decks/savedDecks.ts",
+      "sha256": "56cd4226f0a4d243a7f3e641c278ef3eda5e9b9a466a977427ecaf288379dc24"
+    },
+    {
+      "path": "apps/web/src/arena/decks/SaveDeckButton.tsx",
+      "sha256": "2f44e19f4994180c5e4f4802edf47a86272f3cb81930500d6a38cb85d18bdf41"
+    },
+    {
+      "path": "apps/web/src/arena/decks/useShelfDecks.ts",
+      "sha256": "5dca8777f594c5d791c468f18aa59233aa0580ef4cf7653eb8ba86bafd88d1ba"
+    },
+    {
+      "path": "apps/web/src/arena/DraftStage.css",
+      "sha256": "ce4398213fff1fa74eec836d4c8d9d60c5780884f38c799353799b9f140209de"
+    },
+    {
+      "path": "apps/web/src/arena/DraftStage.tsx",
+      "sha256": "48915f4a3a735c10f300c871da19eaead130aa5bc0c788a27d0ab8cdba6bd383"
+    },
+    {
+      "path": "apps/web/src/arena/LoadingArena.tsx",
+      "sha256": "2fdb93f3e8521b1b4bffeacb8e738578aa37ebc12a7d67669ee8cdc10239b973"
+    },
+    {
+      "path": "apps/web/src/arena/savedSetups.test.ts",
+      "sha256": "3eae43cfd8cfc61e6cfa1cbd136a0ef7487bdd1bc290903a4f1b239388695222"
+    },
+    {
+      "path": "apps/web/src/arena/savedSetups.ts",
+      "sha256": "3adbe94bda3f8fc9d61f9ae14a686130ce6aceb1dd5d3b1c2745027e24e2f75a"
+    },
+    {
+      "path": "apps/web/src/arena/SettingsEditor.tsx",
+      "sha256": "c2d170011faca1ebd6b185906e19261741b53d3cccfc29c60784fb00d74b0e70"
+    },
+    {
+      "path": "apps/web/src/arena/socialClient.ts",
+      "sha256": "c4db651de7e5ecff3649315b75910d1ced55e05fd8705692a6e65baf5449e69a"
+    },
+    {
+      "path": "apps/web/src/arena/SocialPanel.tsx",
+      "sha256": "90ad7d47955224b4ed5222d53f474e7f1a45ae3787328143b2e9defe2cbc3dd5"
+    },
+    {
+      "path": "apps/web/src/arena/useSocial.ts",
+      "sha256": "7f2af33b222154e16ad2fea216e72791d47547bafae9daa8603fc9befac67a72"
+    },
+    {
+      "path": "apps/web/src/lib/sound.test.ts",
+      "sha256": "0f06ad5fa58a6565d4d4d84d4dbf6f9c472699f19e6d1bc3d6b6b64667de379d"
+    },
+    {
+      "path": "apps/web/src/lib/sound.ts",
+      "sha256": "36e12a42bedfa8e49046f3cc6e14bad7ad6949f7b124fc1c5ebd41f478cd4c3c"
+    },
+    {
+      "path": "apps/web/src/main.tsx",
+      "sha256": "a900d56f803a0ac8e8ec800f439c65c964bf64d4f3997474b796db8c72ff8cdf"
+    },
+    {
+      "path": "apps/web/src/site/api.test.ts",
+      "sha256": "0bd16b981e9d30cb015a46e951fbcbd8947d6d7db97dd055ceb34cf106ded32c"
+    },
+    {
+      "path": "apps/web/src/site/api.ts",
+      "sha256": "5209eb80e9e9fb54dec80f2e909da647cc58881b8714675b80b3afc5755967f7"
+    },
+    {
+      "path": "apps/web/src/site/App.tsx",
+      "sha256": "dcebd2b0b4e131a54f47487d6b8e4002f4af65e3ae2b5d752bbd2662c1553ce4"
+    },
+    {
+      "path": "apps/web/src/site/boot.ts",
+      "sha256": "f5200b6964591b35d0d25a35e070464a3ca630af57d027695466e85e8e70c4ad"
+    },
+    {
+      "path": "apps/web/src/site/card-browser.css",
+      "sha256": "d70faa8bb05d2d10addd73d6ad23fc5daa244d76fd6f83c91fcd807a8fd78be3"
+    },
+    {
+      "path": "apps/web/src/site/card-filters.test.ts",
+      "sha256": "df173a59b6c15c4338f620181349a6715d876993d9158e742718cd6d913cc36f"
+    },
+    {
+      "path": "apps/web/src/site/card-filters.ts",
+      "sha256": "7e1c70d6df3d8ea4464c6820c81ebc486e29177190f9fab2212875d551d55a2d"
+    },
+    {
+      "path": "apps/web/src/site/CardBrowser.tsx",
+      "sha256": "c5d1d4576d721f2b43bfb59af0592638d996bb81ea08590a3d7fda47d4d1ed89"
+    },
+    {
+      "path": "apps/web/src/site/cards.tsx",
+      "sha256": "9d8313588f9a3486c0702f97fd6c8ea3c82a6502b2bc0284841d064c734f5616"
+    },
+    {
+      "path": "apps/web/src/site/deck-fixes.css",
+      "sha256": "ae383dd7d983a17febd32115ee8a1693178742b2b75ea12c3c09cb23a5fa9af8"
+    },
+    {
+      "path": "apps/web/src/site/DeckFixes.tsx",
+      "sha256": "2e66f13587ac9fd8f2722d0a189a1c433128e201a548f7b5f449dfe49d8cbd4a"
+    },
+    {
+      "path": "apps/web/src/site/filters.css",
+      "sha256": "7880f471d85c9d5691062f6e7684b890aed393a6cb7d178f72d9336ae00f99d6"
+    },
+    {
+      "path": "apps/web/src/site/filters.tsx",
+      "sha256": "583ed1a1691d6d389d9b4473828634eb207677f38c43a36567c063184340771f"
+    },
+    {
+      "path": "apps/web/src/site/find-player.test.ts",
+      "sha256": "a5614cc85cad9d6f90b8965f9da82f31d965a0bbbf3c891ea9eea40c6efb38be"
+    },
+    {
+      "path": "apps/web/src/site/find-player.ts",
+      "sha256": "fb55c7dee7cc6a435fce3870aaef3edd12c1e9568aa237f9f8cb7c45326c1177"
+    },
+    {
+      "path": "apps/web/src/site/me.test.ts",
+      "sha256": "3bd4a9d1f3379080f46c1e0ea4e4c1f0e92ff9820d655fd164c2c86fb6b62f69"
+    },
+    {
+      "path": "apps/web/src/site/me.ts",
+      "sha256": "970e4d3bd9dfc99ba25a69ba3bbae2f4b55ecc7eaa365205f1bdb06e811b32d8"
+    },
+    {
+      "path": "apps/web/src/site/mine.tsx",
+      "sha256": "d4f57e68bb5099d29384340df99ef2238bb1a378d17ea6efbf74c911792cf063"
+    },
+    {
+      "path": "apps/web/src/site/offline.ts",
+      "sha256": "089fdb80edae57a4e2222323a14388e2b9eef16588efaa3a33427f17ccf86260"
+    },
+    {
+      "path": "apps/web/src/site/pages/build-board.test.ts",
+      "sha256": "7be7c33dfc17a53b1693e60c8941d64c19145fd453f32f2f527961047f1ee539"
+    },
+    {
+      "path": "apps/web/src/site/pages/build-board.ts",
+      "sha256": "4dbb32e2147ec6ae8d7b0464b2b11e0552fd4a1b487b444d0018b3dfdc592b3e"
+    },
+    {
+      "path": "apps/web/src/site/pages/build-math.ts",
+      "sha256": "ad94497a0fe489de3a5f154dc1b5a2496856003df03e40590cf059a4195ddc00"
+    },
+    {
+      "path": "apps/web/src/site/pages/build-parts.tsx",
+      "sha256": "b6c7e6885ad2a94d8f1ee64641c41a84a9ef0015eed5502ae21c971659e6cda2"
+    },
+    {
+      "path": "apps/web/src/site/pages/build.css",
+      "sha256": "490a71cc82d66b791e853a410b4a718ff69f84d277cd44f3e59d9e6c3abbda60"
+    },
+    {
+      "path": "apps/web/src/site/pages/BuildPage.tsx",
+      "sha256": "6a7c8687730ba7045e94cffc1772d5b354d70e8030adcceaa1d2fa0662127aea"
+    },
+    {
+      "path": "apps/web/src/site/pages/deck-filters.test.ts",
+      "sha256": "ab1a44e43e04107f361672f093fb8f59f4c5d7645ab0e1ac0175beaf85a3dba8"
+    },
+    {
+      "path": "apps/web/src/site/pages/deck-filters.ts",
+      "sha256": "6cbf03fe20d3a272ef459c88cbf26fad36dfe6eac26dd495293faa138e9d640d"
+    },
+    {
+      "path": "apps/web/src/site/pages/deck.css",
+      "sha256": "4ff585c48aac0954943afd2772ff19373eb581409e4b6083dc61b40de33e7bb3"
+    },
+    {
+      "path": "apps/web/src/site/pages/DeckPage.tsx",
+      "sha256": "404ae1c43d5174ef6d8689cd8944bb6848c9eb640d5bb15f093c5c859ae67411"
+    },
+    {
+      "path": "apps/web/src/site/pages/decks.css",
+      "sha256": "40f827de136eed22ebd1e67a985b81f289bcf2f2f27483f463a64dfa66beeae9"
+    },
+    {
+      "path": "apps/web/src/site/pages/DecksPage.tsx",
+      "sha256": "6c2b95fa35dc844544e863b93ef6b4d01f64c3a628287b5e9a8e102526cc1bbc"
+    },
+    {
+      "path": "apps/web/src/site/pages/DraftPage.tsx",
+      "sha256": "83df994cbafc81d4bd7208d00ddbe0df6940dcafc5496d4e130e8784a8bcc18b"
+    },
+    {
+      "path": "apps/web/src/site/pages/duel-board.test.ts",
+      "sha256": "bf742cdd8b9ce395ae051780fb30ab1c01d728f7ab78f1d6e7cdfff26201ded9"
+    },
+    {
+      "path": "apps/web/src/site/pages/duel-board.ts",
+      "sha256": "a7bd4dd760bb095845974990025265c58d6a6ad57bb668e0ac9d2e7e0c5162e2"
+    },
+    {
+      "path": "apps/web/src/site/pages/duel.css",
+      "sha256": "fd353fc8e66a08f455792bc97801972a6f59359d065d2926c8b97068f80e6641"
+    },
+    {
+      "path": "apps/web/src/site/pages/DuelPage.tsx",
+      "sha256": "487a69eea5c6a64645b1400c572db287146e0cb31d6e21c8122b3d778f0e5772"
+    },
+    {
+      "path": "apps/web/src/site/pages/home.css",
+      "sha256": "5b0615ce557c4cef8b3141b0e45a0443266eff1a4385ffc7474e4a48977546ef"
+    },
+    {
+      "path": "apps/web/src/site/pages/HomePage.tsx",
+      "sha256": "576125fc640ccdbedb84fcdcee13194e33976cee5981561844de7c718e66c160"
+    },
+    {
+      "path": "apps/web/src/site/pages/me.css",
+      "sha256": "c0cdaf1d171543bb333a5f74604a8f6dcbe95eae79f360a1746663bf4fcc15b3"
+    },
+    {
+      "path": "apps/web/src/site/pages/MePage.tsx",
+      "sha256": "2214e0ffa9a89a05b981ee3dd3551068233bf9e15f51402f9460946334bd22a3"
+    },
+    {
+      "path": "apps/web/src/site/pages/MirrorPage.tsx",
+      "sha256": "a945def2b99cd82515dd847179c14af70eac7e34bd659d38c6865f21aee974c6"
+    },
+    {
+      "path": "apps/web/src/site/pages/player-battles.tsx",
+      "sha256": "e3be247c0d8eaabfddd1ad80e87a21cbd17fb74af7e2a667d1ffab5570cd1d0f"
+    },
+    {
+      "path": "apps/web/src/site/pages/player-cards.tsx",
+      "sha256": "7c9ebb4fec96332edcc4e7b1a95c3612119ceacaf193702bcad45d7ef873ccf2"
+    },
+    {
+      "path": "apps/web/src/site/pages/player-page.css",
+      "sha256": "939e5889f62837aa9a02a6a7eeef958ad5347f29346ddb138eb75f8e0dde05e2"
+    },
+    {
+      "path": "apps/web/src/site/pages/player-parts.tsx",
+      "sha256": "04983ab1a12480513eaa0aedcf834b137926da735eb5b46953832625b4b884ee"
+    },
+    {
+      "path": "apps/web/src/site/pages/player-rivals.tsx",
+      "sha256": "09e5abc9aad464c4f60297183c267c262b76d73fcf5728ed6b7b5416806e1dab"
+    },
+    {
+      "path": "apps/web/src/site/pages/PlayerPage.tsx",
+      "sha256": "6ae6b7200008483a3579d970d86d62f6f034d9a963233f43f2ded95f91494023"
+    },
+    {
+      "path": "apps/web/src/site/pages/roulette.css",
+      "sha256": "4c939336e03c3cae02419bbb7daa6afe960191b6c6835c6b2179acb5cd3c1094"
+    },
+    {
+      "path": "apps/web/src/site/pages/RoulettePage.tsx",
+      "sha256": "805477024886972744fddf07e2f532b63b683adae3e72354942f5f7944edf6d1"
+    },
+    {
+      "path": "apps/web/src/site/pages/saved.css",
+      "sha256": "3be02af766e5b19cc6cf1c3a94c3c899f4b68efd94ce609c339df0cf34f34a38"
+    },
+    {
+      "path": "apps/web/src/site/pages/SavedPage.tsx",
+      "sha256": "aa9fc63be6d8c68374f6f983f9c7931c490d30048b1046f1add3dc30051e3d5f"
+    },
+    {
+      "path": "apps/web/src/site/pages/versus-page.css",
+      "sha256": "8da413d4fe45c5b6cf6c251f1c3a6ad917063d29618b045ae8d4c8670b67d639"
+    },
+    {
+      "path": "apps/web/src/site/pages/VersusPage.tsx",
+      "sha256": "223092aeb545b2e12430cb746a0fa9af81fea83741431892b5a0960cb52baa49"
+    },
+    {
+      "path": "apps/web/src/site/router.tsx",
+      "sha256": "f5c208a0e1d230029701dfb05ed1ff4a91b62e1c57479130757a2c6c8e074d6f"
+    },
+    {
+      "path": "apps/web/src/site/routes.tsx",
+      "sha256": "7ff348eb47119c95ff7a0aec33e71c976f20daa0e6986558df176da18d9b9c9b"
+    },
+    {
+      "path": "apps/web/src/site/server.tsx",
+      "sha256": "00a5ab7a3f867e14439828c8ba6d6520ecd38ca75e25282733b3f7134cacfaeb"
+    },
+    {
+      "path": "apps/web/src/site/site.css",
+      "sha256": "25a8acdd2a03121946c123f91e795ff1d9b23d0875596e05a83c5eb39ca7856b"
+    },
+    {
+      "path": "apps/web/src/site/styles.test.ts",
+      "sha256": "10af6c748b330c7e31f2ea4e414be39dd1200f5d0c0c24a4802558e2bb2e9267"
+    },
+    {
+      "path": "apps/web/src/site/ui.tsx",
+      "sha256": "970bf6df360ed8c6583bb0f73bc6bd395a8798cbe369644d49e6c1c70249dcd7"
+    },
+    {
+      "path": "apps/web/src/site/warm.ts",
+      "sha256": "614ac2ed9d8f79ebdb74f8513f3a4f176dcde1cc12aac99bae79b95cc423cfa3"
+    },
+    {
+      "path": "apps/web/tsconfig.json",
+      "sha256": "9077ef40a90efa78e160257288e1ada98f21d2f43170dd517086772f2d21fcd5"
+    },
+    {
+      "path": "apps/web/vite.config.ts",
+      "sha256": "91727ec5b5e839138f8ea8c9f86ed44ca737c32207bf329363e2e90fda01a0e2"
+    },
+    {
+      "path": "data/catalog/arena-catalog.json",
+      "sha256": "7d772dd064117aa7d779f3e56eb2733ffeb951d6e3102c2701e352f89e4100f0"
+    },
+    {
+      "path": "data/catalog/arena-sources.json",
+      "sha256": "051a1f5e0bcdc307c488ede122e730668ca72962ec4c190eb729f1de3ecfc1fc"
+    },
+    {
+      "path": "data/catalog/card-facts.sources.json",
+      "sha256": "457bfa98d1bccaad110a8405e63e43eacf7322cd18334740b8a5eae79bcf671b"
+    },
+    {
+      "path": "data/catalog/chaos-pool-2026-09-05.json",
+      "sha256": "08650fabed1da8e23caf805742404046d936135de795aa3f7e5600327bb52d2c"
+    },
+    {
+      "path": "data/catalog/classic-decks.json",
+      "sha256": "4d10b6dffa99b2e83ea42b3a55cd792ea443d11821b1d8044b7b6d3f62515501"
+    },
+    {
+      "path": "data/catalog/famous-decks.json",
+      "sha256": "ca4c0375e82edab34c4920c2d341630f067c982bce4f4854644224b89c9420be"
+    },
+    {
+      "path": "data/catalog/official-classic-decks.json",
+      "sha256": "be211bfacf2ad8e919279de81132894610c6f8d72f931f7ffe5b8099829af6e9"
+    },
+    {
+      "path": "eslint.config.js",
+      "sha256": "96c3632e489baa07362bed9cdb42cc72a7fa20b30a84909b869b15f238899ade"
+    },
+    {
+      "path": "LICENSE",
+      "sha256": "765438975988819de48829ebe24e67efd5131d18bfee80749629bd24f90dfd1b"
+    },
+    {
+      "path": "NOTICE",
+      "sha256": "c0ddbb9ff42029cb79c3724df09b40df5f2fe5bfec901b9fa1430be0063c95bb"
+    },
+    {
+      "path": "package.json",
+      "sha256": "60e5e539fdc705c08f8a357df699f683243719445f99a56438b97458ac2cb146"
+    },
+    {
+      "path": "packages/ledger/package.json",
+      "sha256": "0ffee2c1dbaae9c2c49da021b84998cebf0e20db1efe07df045a3dd4e913ecf5"
+    },
+    {
+      "path": "packages/ledger/src/api.test.ts",
+      "sha256": "543a0e5e7eb0dbf777fe415dae62429fadd3ca6624a4e3b614bc63026e65d94c"
+    },
+    {
+      "path": "packages/ledger/src/api.ts",
+      "sha256": "8000318c15425eaa5c363c51634ab667a9f0983ca1ac355838350dd591a21b69"
+    },
+    {
+      "path": "packages/ledger/src/archetype.ts",
+      "sha256": "63ed73f061700741adf900b0744684139dee71d3a0f993c45bb6eac8fb11ee5d"
+    },
+    {
+      "path": "packages/ledger/src/archive.test.ts",
+      "sha256": "a76117b74d793096c239b93f98563e2ccca5e79313ce8692a5aa513de2f365c4"
+    },
+    {
+      "path": "packages/ledger/src/archive.ts",
+      "sha256": "af5029abd50d56a7baec5cd3542954ffdcef852710bd8af4eb6a6ce39793bef2"
+    },
+    {
+      "path": "packages/ledger/src/battle.ts",
+      "sha256": "248dc20ceb1a1f7dca4aae0231d05f76b6adc7f37eacf206bc457aa9c24802d7"
+    },
+    {
+      "path": "packages/ledger/src/friendly.test.ts",
+      "sha256": "a7efd4c614ad43e3459eca16d995874a03ba8880ee6ec2845ea28effff069d85"
+    },
+    {
+      "path": "packages/ledger/src/friendly.ts",
+      "sha256": "437745e5a0981893d1206d43fa01366eb514d63fbcce1801f6ed8b9d4f5e3d67"
+    },
+    {
+      "path": "packages/ledger/src/index.ts",
+      "sha256": "6edc102adbe03f68dfd109d9b3959ae6ee42fdfdfa55146d052fac64e187bd12"
+    },
+    {
+      "path": "packages/ledger/src/rebuild.test.ts",
+      "sha256": "cfd0db1886a4c69c4bb25df4fae66e347b64ffd85e54d4331d091a1d7ec775d2"
+    },
+    {
+      "path": "packages/ledger/src/rebuild.ts",
+      "sha256": "44058394f668e57a1cb04c91f10b18778934af9a0f9f57c56e22e912181fc779"
+    },
+    {
+      "path": "packages/ledger/src/store.test.ts",
+      "sha256": "5714b25eb6fc0ed41c6f0a2ec15c276e429cef5a64151d6b96611560679fbeba"
+    },
+    {
+      "path": "packages/ledger/src/store.ts",
+      "sha256": "1b2f43e1f4b98d3e0c93106ed91b6d170bde5077dcde300eb4830f03c21b2a65"
+    },
+    {
+      "path": "packages/ledger/tsconfig.json",
+      "sha256": "d9eaaf37f48a63170b3cd527624fc40ee34e297f9c22a76975cb350cb8c841b8"
+    },
+    {
+      "path": "packages/shared/package.json",
+      "sha256": "0153cd1187b197393acc9f53ca61ab32c0e3230aa1a003d75bd45d5e678e2719"
+    },
+    {
+      "path": "packages/shared/src/arena.ts",
+      "sha256": "6b5837484f3f08cb3f549ec95ac99c812b2a231079afd7d5f5fe417ff34c4d59"
+    },
+    {
+      "path": "packages/shared/src/card-facts.test.ts",
+      "sha256": "737e6f8469e6261767624068f98d1f6bb75ffebb6d0b06d318afe5a47bc65ae0"
+    },
+    {
+      "path": "packages/shared/src/card-facts.ts",
+      "sha256": "b8c7b712c4f83311d66e53e93493618893896cf5c536d65e7f842d01109a3033"
+    },
+    {
+      "path": "packages/shared/src/chaos.ts",
+      "sha256": "a8b8165a6bc2c19b1cd181a6b78fd78f1a2a1572a20d25106a71af28c07916f1"
+    },
+    {
+      "path": "packages/shared/src/deckFixes.ts",
+      "sha256": "bafd0f1f3a201bb2e68726232ef49a95f033ad7cc2a8a0c0f2aa5d733218d387"
+    },
+    {
+      "path": "packages/shared/src/deckLink.ts",
+      "sha256": "443f6df9d8c31d4027a35a6b700bb43960e28378db12b4fc25655d639eb704b8"
+    },
+    {
+      "path": "packages/shared/src/deckRoles.ts",
+      "sha256": "deb92267f380c2d08e97c00ba5447b3769ba64b9ef085bc0a36dcbb3783a2dfa"
+    },
+    {
+      "path": "packages/shared/src/decks.ts",
+      "sha256": "a44dfce9344d8d31e284c9890e6f66c51e605906f92786490e3036e73df435f9"
+    },
+    {
+      "path": "packages/shared/src/index.ts",
+      "sha256": "6db2d71baac761ce391abeda390d001f89a14dc0b057ab9b4028e2abfb326480"
+    },
+    {
+      "path": "packages/shared/src/mirror.ts",
+      "sha256": "df2df4165493a529db1f35b870dd0cabc811427748698d13137bd06b1ddddd84"
+    },
+    {
+      "path": "packages/shared/src/site.test.ts",
+      "sha256": "03452ac60a80b3b048ed2fea35c6164fcb5c3253636b0016f96a459b2965c120"
+    },
+    {
+      "path": "packages/shared/src/site.ts",
+      "sha256": "fb248749281e53ee6c3ec8e29ef23138c370088f22a35f55d999162d2348d9a3"
+    },
+    {
+      "path": "packages/shared/src/social.ts",
+      "sha256": "cdb6efc91bd335b9c38097788e373130c07bb4c792811cc57c9d816f6cbe35a6"
+    },
+    {
+      "path": "packages/shared/src/tracker.ts",
+      "sha256": "6783d4f9c0022b407db2706a00d07174dde7754789aac4a85aa194878e8a0da0"
+    },
+    {
+      "path": "packages/shared/tsconfig.json",
+      "sha256": "a8f9794dbbae25cc15a5f13d7e08da9bd3270d74a2c31718d6a90808c5109281"
+    },
+    {
+      "path": "pnpm-lock.yaml",
+      "sha256": "82dffe1f56d7d7c11133b2e13bf8fc8ef769286027106db46ff6f6213b23319f"
+    },
+    {
+      "path": "pnpm-workspace.yaml",
+      "sha256": "02fc9526596d0becc1e7efdff36608af4d17d97dd60e60405c5f245d07ba1435"
+    },
+    {
+      "path": "public/assets/placeholder-card.svg",
+      "sha256": "1a3a7c45c3b788ba9a30307d9843bb19d9f3267a203e37957ac17145ae08642e"
+    },
+    {
+      "path": "public/assets/royale/cards/_invalid.png",
+      "sha256": "e203d4fb5c2bb75aa28bb1be17e70f0cbf959414863110b4b51d40b0cee279f2"
+    },
+    {
+      "path": "public/assets/sounds/sounds.mp3",
+      "sha256": "54282e091833a8ba47843c965ec71e1d977eff6d3e91b8c38fb085254c634c63"
+    },
+    {
+      "path": "README.md",
+      "sha256": "c548d85707dcb700c9deebf5f496939593f4323ae39bb286f8ba807ad1c7de5c"
+    },
+    {
+      "path": "scripts/build-sounds.mjs",
+      "sha256": "cabf2bf68e80b364a6f30d38ff259e70e534e082da0cd8cdfb220778e87c8938"
+    },
+    {
+      "path": "scripts/link-web-assets.mjs",
+      "sha256": "9d0bb4c5e85345a467f0dea61b8c8797c827770091463b9ba47142ffff399b84"
+    },
+    {
+      "path": "scripts/qa-arena-browser.mjs",
+      "sha256": "a1460d0801c5cb9e0586406b816d11d6cefb9ea9a04086dd1a8caa57d7b7677d"
+    },
+    {
+      "path": "tsconfig.base.json",
+      "sha256": "5fb35af2a37f202ab07e7667de1980db9e9726e633e8f4fbbca725370bdf11a5"
+    },
+    {
+      "path": "tsconfig.json",
+      "sha256": "368f696a2ea3e81ac19afe90ab892bfd7209e4999c81cff5c60101d75b542713"
+    }
+  ]
+}

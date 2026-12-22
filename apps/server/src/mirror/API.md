@@ -16,6 +16,10 @@ Response: `{ "credential": { "roomId", "seat": "a", "token" }, "room": MirrorRoo
 
 ## Join
 
+`GET /api/mirror/invite/:code`
+
+What someone holding a link may see before joining: `{ hostName, full }`. 404 when the room is gone. Counts toward the join limit.
+
 `POST /api/mirror/join`
 
 ```json
@@ -49,3 +53,9 @@ Actions:
 Only seat `a` can mutate the room. Response: `{ "room": MirrorRoomView }`.
 
 `next` and `shuffle` do not repeat a playlist candidate until that playlist is exhausted. `previous` and forward `next` traverse durable room history, including edits and source provenance. Existing room snapshots remain readable even if they reference an older, retired playlist.
+
+`previous` reaches the last 300 decks and a retry matches the last 50 commands of a room. The `community` playlist holds published catalog decks only; decks players share with friends never appear in it.
+
+## Limits
+
+Per connection (IPv6 counted by /64): 20 new rooms and 30 joins per 10 minutes, 600 requests per minute. A `429` carries `Retry-After`. A room nobody joined is removed 3 days after its last change, others after 30 days.

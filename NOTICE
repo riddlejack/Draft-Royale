@@ -18,3 +18,13 @@ The application can draft cards and create deck links. It cannot grant game
 ownership, unlock cards, configure a battle mode inside Clash Royale, or prove
 that a battle was played unless a separate observed API record supports that
 claim.
+
+Sounds in public/assets/sounds are cut and mixed by scripts/build-sounds.mjs from
+recordings released under CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/):
+- Kenney (https://kenney.nl): Casino Audio, RPG Sounds and Short Jingles, from
+  https://opengameart.org/content/54-casino-sound-effects-cards-dice-chips,
+  https://opengameart.org/content/50-rpg-sound-effects and
+  https://opengameart.org/content/85-short-music-jingles
+- rubberduck: 100 CC0 SFX and 100 CC0 Metal and Wood SFX, from
+  https://opengameart.org/content/100-cc0-sfx and
+  https://opengameart.org/content/100-cc0-metal-and-wood-sfx

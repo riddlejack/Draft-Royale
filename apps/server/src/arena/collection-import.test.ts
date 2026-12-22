@@ -72,6 +72,42 @@ describe("player collection import", () => {
 });
 
 describe("collection import HTTP boundary", () => {
+  it("remembers a wrong tag for a while instead of asking the API on every try", async () => {
+    let time = 0;
+    const fetchImpl = vi.fn(async () => new Response("{}", { status: 404 }));
+    const service = createCollectionImportService({ catalog, apiToken: "secret", fetchImpl: fetchImpl as typeof fetch, now: () => time });
+    for (let index = 0; index < 5; index += 1) await expect(service.importPlayer("#PPP2")).rejects.toMatchObject({ status: 404, code: "PLAYER_NOT_FOUND" });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    time += 3 * 60_000;
+    await expect(service.importPlayer("#PPP2")).rejects.toMatchObject({ status: 404 });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops calling the API while it is rate limited, and keeps its own calls and cache within bounds", async () => {
+    let time = 0;
+    let status = 200;
+    const fetchImpl = vi.fn(async (input: string | URL | Request) => {
+      const tag = decodeURIComponent(String(input).split("/").at(-1)!);
+      return new Response(JSON.stringify({ ...profile, tag }), { status, headers: status === 429 ? { "Retry-After": "30" } : {} });
+    });
+    const service = createCollectionImportService({ catalog, apiToken: "secret", fetchImpl: fetchImpl as unknown as typeof fetch, now: () => time, maxCachedPlayers: 2, upstreamPerMinute: 6 });
+    for (const tag of ["#PPP2", "#CCC8", "#QQQ9"]) await service.importPlayer(tag);
+    expect((await service.importPlayer("#QQQ9")).cached).toBe(true);
+    expect((await service.importPlayer("#PPP2")).cached).toBe(false);
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
+    status = 429;
+    await expect(service.importPlayer("#LLL2")).rejects.toMatchObject({ code: "UPSTREAM_RATE_LIMITED" });
+    await expect(service.importPlayer("#JJJ2")).rejects.toMatchObject({ code: "UPSTREAM_RATE_LIMITED" });
+    expect(fetchImpl).toHaveBeenCalledTimes(5);
+    time += 31_000; status = 200;
+    await service.importPlayer("#JJJ2");
+    await expect(service.importPlayer("#LLL2")).rejects.toMatchObject({ code: "UPSTREAM_RATE_LIMITED" });
+    expect(fetchImpl).toHaveBeenCalledTimes(6);
+    time += 60_000;
+    await service.importPlayer("#LLL2");
+    expect(fetchImpl).toHaveBeenCalledTimes(7);
+  });
+
   it("rate-limits repeated profile imports", async () => {
     const response: ArenaCollectionImportResponse = {
       collection: { cards: ["base"], forms: {}, source: "api", profile: { tag: "#P0Y", name: "Known player", fetchedAt: "2026-09-20T12:00:00.000Z" } },

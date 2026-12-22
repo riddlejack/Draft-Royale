@@ -1,4 +1,4 @@
-import { isFixedArenaElixirCost, type ArenaCard, type ArenaForm } from "./arena.js";
+import { isFixedArenaElixirCost, specialSlotsFor, type ArenaCard, type ArenaForm } from "./arena.js";
 
 export type DeckMode = "2v2" | "classic" | "chaos" | "mirror" | "custom";
 export type DeckVisibility = "private" | "public";
@@ -90,7 +90,7 @@ export function validateDeck(deck: Pick<DeckDefinition, "cards" | "forms">, cata
       errors.push(`${card.name} does not support the ${form} form.`);
       continue;
     }
-    if (form !== "base") specialForms += 1;
+    specialForms += specialSlotsFor(card, form);
     if (form === "evolution") evolutions += 1;
     if (form === "hero" || form === "champion") heroChampions += 1;
     if (form === "champion") champions += 1;
@@ -98,7 +98,7 @@ export function validateDeck(deck: Pick<DeckDefinition, "cards" | "forms">, cata
   if (evolutions > 2) errors.push("A deck can use at most two Evolution forms.");
   if (heroChampions > 2) errors.push("A deck can use at most two Hero or Champion forms.");
   if (champions > 1) errors.push("A deck can use at most one Champion form.");
-  if (specialForms > 3) errors.push("A deck has three special-form slots.");
+  if (specialForms > 3) errors.push(deck.cards.some((key) => formForDeckCard(deck, key) === "evolution" && specialSlotsFor(cardsByKey.get(key), "evolution") === 2) ? "An evolved Champion leaves room for one more Evo or Hero." : "A deck has three special-form slots.");
 
   return {
     valid: errors.length === 0,

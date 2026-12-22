@@ -50,6 +50,9 @@ const MAX_RAW_BODY_BYTES = 512 * 1024;
 const MAX_BATTLES_PER_RESPONSE = 100;
 const MAX_RECENT_BATTLES = 100;
 const MANUAL_SYNC_COOLDOWN_MS = 30_000;
+const MAX_CONCURRENT_POLLS = 3;
+const POLL_BATCH = 60;
+const MIN_BATCH_GAP_MS = 250;
 const ACTIVE_WINDOW_MS = 10 * 60_000;
 const PROFILE_SNAPSHOT_IDLE_MS = 6 * 60 * 60_000;
 const MAX_TZ_OFFSET_MINUTES = 14 * 60;
@@ -167,12 +170,18 @@ export interface TrackerServiceOptions {
   requestTimeoutMs?: number;
   jitterRatio?: number;
   random?: () => number;
+  /** False stops scheduled polling. Asked-for syncs, including the one for a newly saved tag, still run. */
   autoStart?: boolean;
 }
 
 export interface TrackerService {
   getRegisteredPlayers(): TrackerRegisteredPlayer[];
-  getStatus(): TrackerPollStatus;
+  /** Without a scope this covers every tracked player, so it must only be used inside the server. */
+  getStatus(visibleProfileIds?: ReadonlySet<string>): TrackerPollStatus;
+  /** Re-reads every account. Only needed when accounts change without `playerChanged` being called. */
+  refreshPlayers(): void;
+  /** Tells the tracker one account's tag or name changed; a tag with no recent history is collected at once. */
+  playerChanged(profileId: string, player: TrackerRegisteredPlayer | null): void;
   getSummary(request: TrackerSummaryRequest): TrackerSummary;
   syncNow(tags?: readonly string[]): Promise<TrackerPollStatus>;
   requestSync(actorProfileId: string, visibleProfileIds: ReadonlySet<string>, rawTag?: unknown): Promise<TrackerPollStatus>;
@@ -449,6 +458,7 @@ export const createTrackerService = (options: TrackerServiceOptions): TrackerSer
     CREATE INDEX IF NOT EXISTS tracker_battles_time ON tracker_battles(battle_time DESC);
     CREATE INDEX IF NOT EXISTS tracker_participants_profile ON tracker_participants(profile_id, battle_id);
     CREATE INDEX IF NOT EXISTS tracker_participants_tag ON tracker_participants(player_tag, battle_id);
+    CREATE INDEX IF NOT EXISTS tracker_links_tag ON tracker_profile_tag_links(player_tag, ended_at);
     CREATE INDEX IF NOT EXISTS tracker_links_profile ON tracker_profile_tag_links(profile_id, ended_at);
     CREATE INDEX IF NOT EXISTS tracker_attempts_tag_time ON tracker_poll_attempts(player_tag, attempted_at DESC);
   `);
@@ -459,6 +469,10 @@ export const createTrackerService = (options: TrackerServiceOptions): TrackerSer
   const pollingTags = new Set<string>();
   const activeControllers = new Set<AbortController>();
   const manualSyncAt = new Map<string, number>();
+  const pollQueue: Array<{ tag: string; displayName: string; first: boolean; done: () => void }> = [];
+  const queuedPolls = new Map<string, Promise<void>>();
+  /** The last battle log processed per tag. An idle player's log repeats exactly, and storing it again only wears the disk. */
+  const processedBody = new Map<string, string>();
 
   const ensureOpen = () => { if (closed) throw new TrackerError(503, "Game tracker is closed", "SERVICE_CLOSED"); };
   const getRegisteredPlayers = () => options.getPlayers().map(normalizePlayer).filter((player) => player.profileId && player.displayName && validTag(player.tag));
@@ -481,46 +495,47 @@ export const createTrackerService = (options: TrackerServiceOptions): TrackerSer
     db.prepare("UPDATE tracker_participants SET profile_id = NULL WHERE battle_id IN (SELECT id FROM tracker_battles WHERE source = 'api')").run();
     db.prepare("INSERT INTO tracker_schema_meta(key,value) VALUES('tag_centric_v2','1')").run();
   });
-  const reconcileSubscriptions = () => transaction(() => {
+  type ActiveLink = { profile_id: string; player_tag: string; started_at: number };
+  const linkPlayer = (profileId: string, player: TrackerRegisteredPlayer | null, links: readonly ActiveLink[]) => {
     const timestamp = now();
-    const current = getRegisteredPlayers();
-    const byProfile = new Map(current.map((player) => [player.profileId, player]));
-    const active = db.prepare("SELECT profile_id,player_tag,display_name,started_at FROM tracker_profile_tag_links WHERE ended_at IS NULL").all() as Array<{ profile_id: string; player_tag: string; display_name: string; started_at: number }>;
-    const activeByProfile = new Map<string, typeof active>();
-    for (const link of active) activeByProfile.set(link.profile_id, [...(activeByProfile.get(link.profile_id) ?? []), link]);
-    for (const [profileId, links] of activeByProfile) {
-      const player = byProfile.get(profileId);
-      for (const link of links) {
-        if (!player || link.player_tag !== player.tag) db.prepare("UPDATE tracker_profile_tag_links SET ended_at = ? WHERE profile_id = ? AND player_tag = ? AND started_at = ?").run(timestamp, profileId, link.player_tag, link.started_at);
-        else db.prepare("UPDATE tracker_profile_tag_links SET display_name = ? WHERE profile_id = ? AND player_tag = ? AND started_at = ?").run(player.displayName, profileId, link.player_tag, link.started_at);
-      }
+    for (const link of links) {
+      if (!player || link.player_tag !== player.tag) db.prepare("UPDATE tracker_profile_tag_links SET ended_at = ? WHERE profile_id = ? AND player_tag = ? AND started_at = ?").run(timestamp, profileId, link.player_tag, link.started_at);
+      else db.prepare("UPDATE tracker_profile_tag_links SET display_name = ? WHERE profile_id = ? AND player_tag = ? AND started_at = ? AND display_name <> ?").run(player.displayName, profileId, link.player_tag, link.started_at, player.displayName);
     }
-    for (const player of current) {
-      const matching = (activeByProfile.get(player.profileId) ?? []).some((link) => link.player_tag === player.tag);
-      if (!matching) db.prepare("INSERT INTO tracker_profile_tag_links(profile_id,player_tag,display_name,started_at,ended_at) VALUES(?,?,?,?,NULL)").run(player.profileId, player.tag, player.displayName, timestamp);
-      db.prepare(`INSERT INTO tracker_tag_poll_state(player_tag,display_name,first_tracked_at,next_poll_at)
-        VALUES(?,?,?,?) ON CONFLICT(player_tag) DO UPDATE SET display_name=excluded.display_name`)
-        .run(player.tag, player.displayName, timestamp, timestamp + Math.round(random() * quickPollMs));
+    if (!player) return;
+    // Switching away from a tag and back within one clock tick reopens the link instead of colliding with it.
+    if (!links.some((link) => link.player_tag === player.tag)) db.prepare(`INSERT INTO tracker_profile_tag_links(profile_id,player_tag,display_name,started_at,ended_at) VALUES(?,?,?,?,NULL)
+      ON CONFLICT(profile_id,player_tag,started_at) DO UPDATE SET display_name=excluded.display_name,ended_at=NULL`).run(profileId, player.tag, player.displayName, timestamp);
+    db.prepare(`INSERT INTO tracker_tag_poll_state(player_tag,display_name,first_tracked_at,next_poll_at)
+      VALUES(?,?,?,?) ON CONFLICT(player_tag) DO UPDATE SET display_name=excluded.display_name WHERE display_name<>excluded.display_name`)
+      .run(player.tag, player.displayName, timestamp, timestamp + Math.round(random() * quickPollMs));
+  };
+  // Walks every account, so it runs at startup and never per request.
+  const reconcileSubscriptions = () => transaction(() => {
+    const byProfile = new Map(getRegisteredPlayers().map((player) => [player.profileId, player]));
+    const links = new Map<string, ActiveLink[]>();
+    for (const link of db.prepare("SELECT profile_id,player_tag,started_at FROM tracker_profile_tag_links WHERE ended_at IS NULL").all() as unknown as ActiveLink[]) {
+      const list = links.get(link.profile_id);
+      if (list) list.push(link); else links.set(link.profile_id, [link]);
     }
+    for (const [profileId, active] of links) if (!byProfile.has(profileId)) linkPlayer(profileId, null, active);
+    for (const [profileId, player] of byProfile) linkPlayer(profileId, player, links.get(profileId) ?? []);
   });
 
-  const activeTags = () => {
-    reconcileSubscriptions();
-    const rows = db.prepare(`SELECT player_tag,max(display_name) AS display_name,count(DISTINCT profile_id) AS subscriber_count
-      FROM tracker_profile_tag_links WHERE ended_at IS NULL GROUP BY player_tag ORDER BY player_tag`).all() as Array<{ player_tag: string; display_name: string; subscriber_count: number }>;
-    return rows.map((row) => ({ tag: row.player_tag, displayName: row.display_name, subscriberCount: Number(row.subscriber_count) }));
+  const activeTags = (tags?: readonly string[]) => {
+    const rows = db.prepare(`SELECT player_tag,max(display_name) AS display_name FROM tracker_profile_tag_links
+      WHERE ended_at IS NULL${tags ? " AND player_tag IN (SELECT value FROM json_each(?))" : ""} GROUP BY player_tag ORDER BY player_tag`).all(...(tags ? [JSON.stringify(tags)] : [])) as Array<{ player_tag: string; display_name: string }>;
+    return rows.map((row) => ({ tag: row.player_tag, displayName: row.display_name }));
   };
 
-  const visibleTags = (visibleProfileIds: ReadonlySet<string>) => {
-    if (visibleProfileIds.size === 0) return new Set<string>();
-    const rows = db.prepare("SELECT DISTINCT profile_id,player_tag FROM tracker_profile_tag_links").all() as Array<{ profile_id: string; player_tag: string }>;
-    return new Set(rows.filter((row) => visibleProfileIds.has(row.profile_id)).map((row) => row.player_tag));
-  };
+  type ProfileLink = { profile_id: string; player_tag: string; display_name: string; started_at: number; ended_at: number | null };
+  const linksOf = (profileIds: ReadonlySet<string>) => db.prepare(`SELECT profile_id,player_tag,display_name,started_at,ended_at FROM tracker_profile_tag_links
+    WHERE profile_id IN (SELECT value FROM json_each(?))`).all(JSON.stringify([...profileIds])) as unknown as ProfileLink[];
+  const visibleTags = (visibleProfileIds: ReadonlySet<string>) => new Set(linksOf(visibleProfileIds).map((row) => row.player_tag));
 
   const visiblePlayers = (visibleProfileIds: ReadonlySet<string>): TrackerPlayer[] => {
-    const rows = db.prepare("SELECT profile_id,player_tag,display_name,started_at,ended_at FROM tracker_profile_tag_links").all() as Array<{ profile_id: string; player_tag: string; display_name: string; started_at: number; ended_at: number | null }>;
     const grouped = new Map<string, { names: Array<{ value: string; at: number }>; profiles: Set<string>; activeProfiles: Set<string> }>();
-    for (const row of rows) if (visibleProfileIds.has(row.profile_id)) {
+    for (const row of linksOf(visibleProfileIds)) {
       const current = grouped.get(row.player_tag) ?? { names: [], profiles: new Set<string>(), activeProfiles: new Set<string>() };
       current.names.push({ value: row.display_name, at: row.started_at });
       current.profiles.add(row.profile_id);
@@ -608,15 +623,14 @@ export const createTrackerService = (options: TrackerServiceOptions): TrackerSer
     return projectBattle(row, participantRows);
   };
 
-  // Insights only ever read one player's battles, so `participantTag` keeps them from loading every visible player's history.
-  const visibleBattles = (actorProfileId: string, visibleProfileIds: ReadonlySet<string>, participantTag?: string) => {
+  // Every view reads one player's battles, so nothing here ever loads the whole table.
+  const visibleBattles = (actorProfileId: string, visibleProfileIds: ReadonlySet<string>, participantTag: string) => {
     const tags = visibleTags(visibleProfileIds);
-    const played = participantTag ? " AND id IN (SELECT battle_id FROM tracker_participants WHERE player_tag = ?)" : "";
-    const scope = participantTag ? [participantTag] : [];
-    const rows = db.prepare(`SELECT ${BATTLE_COLUMNS} FROM tracker_battles WHERE undone_at IS NULL${played} ORDER BY battle_time DESC`).all(...scope) as unknown as BattleRow[];
+    const played = " AND id IN (SELECT battle_id FROM tracker_participants WHERE player_tag = ?)";
+    const rows = db.prepare(`SELECT ${BATTLE_COLUMNS} FROM tracker_battles WHERE undone_at IS NULL${played} ORDER BY battle_time DESC`).all(participantTag) as unknown as BattleRow[];
     if (rows.length === 0 || visibleProfileIds.size === 0) return [];
     const participants = db.prepare(`SELECT ${PARTICIPANT_COLUMNS} FROM tracker_participants
-      WHERE battle_id IN (SELECT id FROM tracker_battles WHERE undone_at IS NULL${played}) ORDER BY battle_id,side,position`).all(...scope) as unknown as ParticipantRow[];
+      WHERE battle_id IN (SELECT id FROM tracker_battles WHERE undone_at IS NULL${played}) ORDER BY battle_id,side,position`).all(participantTag) as unknown as ParticipantRow[];
     const byBattle = new Map<string, ParticipantRow[]>();
     for (const participant of participants) { const list = byBattle.get(participant.battle_id); if (list) list.push(participant); else byBattle.set(participant.battle_id, [participant]); }
     return rows.flatMap((row) => {
@@ -628,32 +642,38 @@ export const createTrackerService = (options: TrackerServiceOptions): TrackerSer
     });
   };
 
-  const projectPollPlayers = (): TrackerPollPlayerStatus[] => {
-    const tags = activeTags();
-    const states = db.prepare("SELECT * FROM tracker_tag_poll_state").all() as unknown as PollRow[];
-    const byTag = new Map(states.map((row) => [row.player_tag, row]));
-    return tags.map((player) => {
-      const row = byTag.get(player.tag)!;
-      return { displayName: player.displayName, tag: player.tag, subscriberCount: player.subscriberCount, trackingStartedAt: row.first_tracked_at, lastAttemptAt: row.last_attempt_at, lastSuccessAt: row.last_success_at, nextPollAt: row.next_poll_at, lastError: row.last_error, battlesSeen: row.battles_seen, consecutiveFailures: row.consecutive_failures, idleStreak: row.idle_streak, possibleGapCount: row.possible_gap_count };
+  // A scoped view counts and names only accounts the viewer can see, never who else follows the same tag.
+  const projectPollPlayers = (visibleProfileIds?: ReadonlySet<string>): TrackerPollPlayerStatus[] => {
+    const tags = visibleProfileIds
+      ? visiblePlayers(visibleProfileIds).filter((player) => player.activeProfileIds.length > 0).map((player) => ({ tag: player.tag, displayName: player.displayName, subscribers: player.activeProfileIds.length }))
+      : (db.prepare("SELECT player_tag,max(display_name) AS display_name,count(DISTINCT profile_id) AS subscribers FROM tracker_profile_tag_links WHERE ended_at IS NULL GROUP BY player_tag ORDER BY player_tag").all() as Array<{ player_tag: string; display_name: string; subscribers: number }>)
+        .map((row) => ({ tag: row.player_tag, displayName: row.display_name, subscribers: Number(row.subscribers) }));
+    const state = db.prepare("SELECT * FROM tracker_tag_poll_state WHERE player_tag=?");
+    return tags.flatMap((player) => {
+      const row = state.get(player.tag) as unknown as PollRow | undefined;
+      return row ? [{ displayName: player.displayName, tag: player.tag, subscriberCount: player.subscribers, trackingStartedAt: row.first_tracked_at, lastAttemptAt: row.last_attempt_at, lastSuccessAt: row.last_success_at, nextPollAt: row.next_poll_at, lastError: row.last_error, battlesSeen: row.battles_seen, consecutiveFailures: row.consecutive_failures, idleStreak: row.idle_streak, possibleGapCount: row.possible_gap_count }] : [];
     });
   };
 
-  const getStatus = (): TrackerPollStatus => {
-    if (closed) return { configured: Boolean(apiToken), state: "closed", lastPollAt, lastSuccessfulPollAt: null, nextPollAt: null, stale: true, message: "Game tracker is closed.", requestBudget: { trackedTags: 0, quickPollRequestsPerDay: 0, maximumIdleRequestsPerDay: 0 }, players: [] };
-    const players = projectPollPlayers();
+  const getStatus = (visibleProfileIds?: ReadonlySet<string>): TrackerPollStatus => {
+    if (closed) return { configured: Boolean(apiToken), state: "closed", lastPollAt: visibleProfileIds ? null : lastPollAt, lastSuccessfulPollAt: null, nextPollAt: null, stale: true, message: "Game tracker is closed.", requestBudget: { trackedTags: 0, quickPollRequestsPerDay: 0, maximumIdleRequestsPerDay: 0 }, players: [] };
+    const players = projectPollPlayers(visibleProfileIds);
+    const attempts = players.map((player) => player.lastAttemptAt).filter((value): value is number => value !== null);
+    const lastPolled = visibleProfileIds ? attempts.length ? Math.max(...attempts) : null : lastPollAt;
+    const polling = visibleProfileIds ? players.some((player) => pollingTags.has(player.tag)) : pollingTags.size > 0;
     const successful = players.map((player) => player.lastSuccessAt).filter((value): value is number => value !== null);
     const lastSuccessfulPollAt = successful.length ? Math.max(...successful) : null;
     const nextValues = players.map((player) => player.nextPollAt).filter((value): value is number => value !== null);
     const nextPollAt = nextValues.length ? Math.min(...nextValues) : null;
     const stale = lastSuccessfulPollAt === null || now() - lastSuccessfulPollAt > Math.max(5 * 60_000, maxIdlePollMs * 2);
     const anyFailures = players.some((player) => player.consecutiveFailures > 0);
-    const state = !apiToken ? "missing_token" : pollingTags.size ? "polling" : anyFailures ? "backoff" : "ready";
+    const state = !apiToken ? "missing_token" : polling ? "polling" : anyFailures ? "backoff" : "ready";
     const message = !apiToken
       ? "Automatic history needs the server's Clash Royale API key. Saved and manual observations remain available."
       : stale ? "Collection is running, but one or more tags have not synced recently. Gaps are possible while the server or API is unavailable."
         : "Each distinct player tag is collected once. Recent API windows can overlap, and outages may leave gaps.";
     return {
-      configured: Boolean(apiToken), state, lastPollAt, lastSuccessfulPollAt, nextPollAt, stale, message,
+      configured: Boolean(apiToken), state, lastPollAt: lastPolled, lastSuccessfulPollAt, nextPollAt, stale, message,
       requestBudget: { trackedTags: players.length, quickPollRequestsPerDay: players.length * Math.ceil(86_400_000 / quickPollMs), maximumIdleRequestsPerDay: players.length * Math.ceil(86_400_000 / maxIdlePollMs) },
       players,
     };
@@ -692,11 +712,10 @@ export const createTrackerService = (options: TrackerServiceOptions): TrackerSer
 
   const getSummary = (request: TrackerSummaryRequest): TrackerSummary => {
     ensureOpen();
-    reconcileSubscriptions();
     const players = visiblePlayers(request.visibleProfileIds);
     const playerByTag = new Map(players.map((player) => [player.tag, player]));
-    const allBattles = visibleBattles(request.actorProfileId, request.visibleProfileIds);
     const filters = normalizeFilters(players, request.actorProfileId, request.filters);
+    const allBattles = filters.playerTag ? visibleBattles(request.actorProfileId, request.visibleProfileIds, filters.playerTag) : [];
     const modeOptions = new Map<string, string>();
     for (const battle of allBattles) if (battle.participants.some((participant) => participant.tag === filters.playerTag)) modeOptions.set(`${battle.mode.id ?? "name"}:${battle.mode.name}`, battle.mode.name);
     const startMs = filters.dateFrom ? Date.parse(`${filters.dateFrom}T00:00:00.000Z`) : Number.NEGATIVE_INFINITY;
@@ -785,7 +804,7 @@ export const createTrackerService = (options: TrackerServiceOptions): TrackerSer
     return {
       generatedAt: now(), scope: "rolling_observations",
       completenessNotice: COMPLETENESS_NOTICE,
-      poll: getStatus(), filters, filterOptions: { players, modes: [...modeOptions.entries()].map(([key, name]) => ({ key, name })).sort((left, right) => left.name.localeCompare(right.name)) },
+      poll: getStatus(request.visibleProfileIds), filters, filterOptions: { players, modes: [...modeOptions.entries()].map(([key, name]) => ({ key, name })).sort((left, right) => left.name.localeCompare(right.name)) },
       coverage: getCoverage(filters.playerTag, allBattles), sample: finalizeTally(sample),
       players: [...playerTallies.values()].map(finalizeTally).sort(byGames), headToHead: [...h2h.values()].map(finalizeTally).sort(byGames), coPlay: [...coPlay.values()].map(finalizeTally).sort(byGames),
       modes: [...modes.values()].map(finalizeTally).sort(byGames), cards: [...cards.values()].map(finalizeTally).sort(byGames).slice(0, 100), decks: [...decks.values()].map(finalizeTally).sort(byGames).slice(0, 100),
@@ -795,13 +814,13 @@ export const createTrackerService = (options: TrackerServiceOptions): TrackerSer
   };
 
   const getDeckLog = (request: { actorProfileId: string; visibleProfileIds: ReadonlySet<string>; playerTag?: unknown }): TrackerDeckLog => {
-    ensureOpen(); reconcileSubscriptions();
+    ensureOpen();
     const players = visiblePlayers(request.visibleProfileIds);
     const playerTag = normalizeFilters(players, request.actorProfileId, { playerTag: normalizeTrackerTag(request.playerTag) }).playerTag;
     const entries = new Map<string, TrackerDeckLogEntry>();
     const modesByEntry = new Map<string, Map<string, TrackerDeckLogMode>>();
     let battlesWithDecks = 0;
-    for (const battle of visibleBattles(request.actorProfileId, request.visibleProfileIds)) {
+    for (const battle of playerTag ? visibleBattles(request.actorProfileId, request.visibleProfileIds, playerTag) : []) {
       const focus = battle.participants.find((participant) => participant.tag === playerTag);
       // Duels report every round's cards together, so only an exact eight-card list is one deck.
       if (!focus || focus.cards.length !== 8) continue;
@@ -833,7 +852,7 @@ export const createTrackerService = (options: TrackerServiceOptions): TrackerSer
   };
 
   const getInsights = (request: TrackerInsightsRequest): TrackerInsights => {
-    ensureOpen(); reconcileSubscriptions();
+    ensureOpen();
     const players = visiblePlayers(request.visibleProfileIds);
     const raw = request.filters ?? {};
     const { playerTag, mode, dateFrom, dateTo } = normalizeFilters(players, request.actorProfileId, { playerTag: raw.playerTag, mode: raw.mode, dateFrom: raw.dateFrom, dateTo: raw.dateTo });
@@ -847,7 +866,7 @@ export const createTrackerService = (options: TrackerServiceOptions): TrackerSer
   };
 
   const focusBattles = (request: TrackerPlayerRequest) => {
-    ensureOpen(); reconcileSubscriptions();
+    ensureOpen();
     // The deck builder labels these numbers "yours", so a viewer without a tag gets nothing rather than a friend's record.
     const players = visiblePlayers(request.visibleProfileIds);
     const requested = normalizeTrackerTag(request.playerTag);
@@ -875,7 +894,7 @@ export const createTrackerService = (options: TrackerServiceOptions): TrackerSer
   const recordCommand = (actorProfileId: string, commandId: string, action: string, hash: string, resultId: string) => db.prepare("INSERT INTO tracker_commands(actor_profile_id,command_id,action,payload_hash,result_id,created_at) VALUES(?,?,?,?,?,?)").run(actorProfileId, commandId, action, hash, resultId, now());
 
   const addManualResult = (actorProfileId: string, visibleProfileIds: ReadonlySet<string>, rawInput: unknown): ManualTrackerResultResponse => {
-    ensureOpen(); reconcileSubscriptions();
+    ensureOpen();
     if (!isRecord(rawInput)) throw new TrackerError(400, "A manual result is required", "INVALID_INPUT");
     const commandId = requireCommandId(rawInput.commandId);
     const teamAProfileIds = requireProfileIds(rawInput.teamAProfileIds, "teamAProfileIds");
@@ -883,7 +902,8 @@ export const createTrackerService = (options: TrackerServiceOptions): TrackerSer
     const allProfileIds = [...teamAProfileIds, ...teamBProfileIds];
     if (new Set(allProfileIds).size !== allProfileIds.length) throw new TrackerError(400, "A player can only appear once in a result", "INVALID_INPUT");
     if (allProfileIds.some((profileId) => !visibleProfileIds.has(profileId))) throw new TrackerError(403, "Manual results can only include you and visible friends", "TRACKER_FORBIDDEN");
-    const playerById = new Map(getRegisteredPlayers().map((player) => [player.profileId, player]));
+    const playerById = new Map(linksOf(new Set([actorProfileId, ...allProfileIds])).filter((link) => link.ended_at === null)
+      .map((link) => [link.profile_id, { profileId: link.profile_id, displayName: link.display_name, tag: link.player_tag } satisfies TrackerRegisteredPlayer]));
     if (allProfileIds.some((profileId) => !playerById.has(profileId))) throw new TrackerError(400, "Every manual participant must have a linked Clash profile", "UNLINKED_PLAYER");
     const participantTags = allProfileIds.map((profileId) => playerById.get(profileId)!.tag);
     if (new Set(participantTags).size !== participantTags.length) throw new TrackerError(400, "A Clash player tag can only appear once in a result", "INVALID_INPUT");
@@ -1020,7 +1040,7 @@ export const createTrackerService = (options: TrackerServiceOptions): TrackerSer
   };
 
   const pollTag = async (tag: string, displayName: string) => {
-    if (pollingTags.has(tag) || closed) return;
+    if (closed) return;
     pollingTags.add(tag); const attemptedAt = now(); lastPollAt = attemptedAt;
     const prior = db.prepare("SELECT * FROM tracker_tag_poll_state WHERE player_tag=?").get(tag) as unknown as PollRow;
     try {
@@ -1032,9 +1052,13 @@ export const createTrackerService = (options: TrackerServiceOptions): TrackerSer
       const priorKeys = new Set(safeJson<string[]>(prior?.last_window_keys_json ?? "[]", []));
       const overlap = keys.some((key) => priorKeys.has(key));
       const possibleGap = Boolean(oldest && newest && prior?.last_window_newest && !overlap && oldest > prior.last_window_newest);
+      const bodyHash = sha256(body);
+      const unchanged = processedBody.get(tag) === bodyHash;
       transaction(() => {
-        storeRawResponse(tag, attemptedAt, body);
-        for (const battle of battles) if (insertBattle(battle, null, [tag]).inserted) insertedCount += 1;
+        if (!unchanged) {
+          storeRawResponse(tag, attemptedAt, body);
+          for (const battle of battles) if (insertBattle(battle, null, [tag]).inserted) insertedCount += 1;
+        }
         if (possibleGap) db.prepare("INSERT OR IGNORE INTO tracker_coverage_gaps(player_tag,gap_start,gap_end,detected_at,reason) VALUES(?,?,?,?,?)").run(tag, prior.last_window_newest, oldest, now(), "non_overlapping_api_windows");
         const active = insertedCount > 0 || Boolean(newest && now() - Date.parse(newest) <= ACTIVE_WINDOW_MS);
         const idleStreak = active ? 0 : Math.min((prior?.idle_streak ?? 0) + 1, 8);
@@ -1045,6 +1069,7 @@ export const createTrackerService = (options: TrackerServiceOptions): TrackerSer
           .run(displayName, attemptedAt, now(), next, battles.length, idleStreak, possibleGap ? 1 : 0, oldest ?? prior?.last_window_oldest ?? null, newest ?? prior?.last_window_newest ?? null, keys.length ? JSON.stringify(keys.slice(0, 100)) : prior?.last_window_keys_json ?? "[]", tag);
         recordAttempt(tag, attemptedAt, now(), true, battles.length, insertedCount, oldest, newest, null, null, possibleGap);
       });
+      processedBody.set(tag, bodyHash);
       if (profileSnapshotDue(tag, insertedCount)) await snapshotProfile(tag, now());
     } catch (error) {
       const failure = error instanceof ApiPollError ? error : new ApiPollError("Clash API polling failed");
@@ -1057,46 +1082,91 @@ export const createTrackerService = (options: TrackerServiceOptions): TrackerSer
     } finally { pollingTags.delete(tag); }
   };
 
+  const drainPolls = () => {
+    while (!closed && pollingTags.size < MAX_CONCURRENT_POLLS) {
+      const next = pollQueue.shift();
+      if (!next) return;
+      void pollTag(next.tag, next.displayName).catch(() => { /* Recorded per tag; one bad poll never stops the queue. */ }).finally(() => {
+        queuedPolls.delete(next.tag);
+        next.done();
+        drainPolls();
+      });
+    }
+  };
+  // People waiting on their own history go ahead of the scheduled polls, in the order they asked.
+  const placePoll = (entry: (typeof pollQueue)[number]) => {
+    const scheduledAt = entry.first ? pollQueue.findIndex((candidate) => !candidate.first) : -1;
+    if (scheduledAt === -1) pollQueue.push(entry); else pollQueue.splice(scheduledAt, 0, entry);
+  };
+  /** Joins a poll of the same tag that is already waiting or running. `first` is for a player who is waiting on it. */
+  const enqueuePoll = (tag: string, displayName: string, first = false): Promise<void> => {
+    const pending = queuedPolls.get(tag);
+    if (pending) {
+      const index = first ? pollQueue.findIndex((entry) => entry.tag === tag && !entry.first) : -1;
+      if (index >= 0) for (const entry of pollQueue.splice(index, 1)) placePoll({ ...entry, first: true });
+      return pending;
+    }
+    const finished = new Promise<void>((done) => { placePoll({ tag, displayName, first, done }); });
+    queuedPolls.set(tag, finished);
+    drainPolls();
+    return finished;
+  };
+
+  const DUE_TAGS = `FROM tracker_tag_poll_state s JOIN (SELECT player_tag,max(display_name) AS display_name FROM tracker_profile_tag_links WHERE ended_at IS NULL GROUP BY player_tag) l ON l.player_tag=s.player_tag`;
+  let scheduledBatch = false;
   const schedule = () => {
     if (timer) clearTimeout(timer);
     timer = null;
-    if (!autoStart || closed || !apiToken) return;
-    const players = activeTags();
-    if (!players.length) return;
-    const stateRows = db.prepare("SELECT player_tag,next_poll_at FROM tracker_tag_poll_state").all() as Array<{ player_tag: string; next_poll_at: number | null }>;
-    const byTag = new Map(stateRows.map((row) => [row.player_tag, row.next_poll_at]));
-    const next = Math.min(...players.map((player) => byTag.get(player.tag) ?? now()));
+    // A running batch schedules the next one itself, so nothing else may start a second in parallel.
+    if (!autoStart || closed || !apiToken || scheduledBatch) return;
+    const next = db.prepare(`SELECT min(coalesce(s.next_poll_at,0)) AS at ${DUE_TAGS}`).get() as { at: number | null };
+    if (next.at === null) return;
     timer = setTimeout(() => {
       timer = null;
-      const dueAt = now();
-      const due = players.filter((player) => (byTag.get(player.tag) ?? 0) <= dueAt);
-      void Promise.allSettled(due.map((player) => pollTag(player.tag, player.displayName))).then(schedule);
-    }, Math.max(25, next - now()));
+      const due = db.prepare(`SELECT s.player_tag,l.display_name ${DUE_TAGS} WHERE coalesce(s.next_poll_at,0)<=? ORDER BY s.next_poll_at LIMIT ?`).all(now(), POLL_BATCH) as Array<{ player_tag: string; display_name: string }>;
+      scheduledBatch = true;
+      void Promise.all(due.map((row) => enqueuePoll(row.player_tag, row.display_name))).finally(() => { scheduledBatch = false; if (!closed) schedule(); });
+    }, Math.max(MIN_BATCH_GAP_MS, Math.min(next.at - now(), maxIdlePollMs)));
     timer.unref?.();
   };
 
   const syncNow = async (tags?: readonly string[]) => {
     ensureOpen();
     if (!apiToken) return getStatus();
-    const requested = tags ? new Set(tags.map(normalizeTrackerTag)) : null;
-    const players = activeTags().filter((player) => !requested || requested.has(player.tag));
-    await Promise.allSettled(players.map((player) => pollTag(player.tag, player.displayName)));
+    await Promise.all(activeTags(tags?.map(normalizeTrackerTag)).map((player) => enqueuePoll(player.tag, player.displayName, Boolean(tags))));
     schedule();
     return getStatus();
   };
 
+  const refreshPlayers = () => { ensureOpen(); reconcileSubscriptions(); schedule(); };
+  const playerChanged = (profileId: string, raw: TrackerRegisteredPlayer | null) => {
+    if (closed) return;
+    const candidate = raw ? normalizePlayer(raw) : null;
+    const player = candidate && candidate.displayName && validTag(candidate.tag) ? candidate : null;
+    transaction(() => linkPlayer(profileId, player, db.prepare("SELECT profile_id,player_tag,started_at FROM tracker_profile_tag_links WHERE profile_id=? AND ended_at IS NULL").all(profileId) as unknown as ActiveLink[]));
+    if (player && apiToken) {
+      const state = db.prepare("SELECT last_attempt_at FROM tracker_tag_poll_state WHERE player_tag=?").get(player.tag) as { last_attempt_at: number | null } | undefined;
+      if (!state?.last_attempt_at || now() - state.last_attempt_at >= quickPollMs) {
+        void enqueuePoll(player.tag, player.displayName, true).then(schedule);
+        return;
+      }
+    }
+    schedule();
+  };
+
   const requestSync = async (actorProfileId: string, visibleProfileIds: ReadonlySet<string>, rawTag?: unknown) => {
-    ensureOpen(); reconcileSubscriptions();
+    ensureOpen();
     const allowed = visibleTags(visibleProfileIds);
-    const own = getRegisteredPlayers().find((player) => player.profileId === actorProfileId)?.tag;
-    const tag = normalizeTrackerTag(rawTag) || own || "";
+    const tag = normalizeTrackerTag(rawTag) || visiblePlayers(new Set([actorProfileId])).find((player) => player.activeProfileIds.length > 0)?.tag || "";
     if (!tag || !allowed.has(tag)) throw new TrackerError(403, "That player is outside your visible tracker scope", "TRACKER_FORBIDDEN");
     const activeInScope = visiblePlayers(visibleProfileIds).find((player) => player.tag === tag)?.activeProfileIds.length;
     if (!activeInScope) throw new TrackerError(409, "That historical player tag is no longer tracked. Reconnect it in account settings before syncing.", "TRACKING_INACTIVE");
     const last = manualSyncAt.get(tag) ?? 0;
     if (now() - last < MANUAL_SYNC_COOLDOWN_MS) throw new TrackerError(429, "That player was just queued for sync. Try again shortly.", "SYNC_COOLDOWN");
+    if (manualSyncAt.size > 1_000) for (const [key, at] of manualSyncAt) if (now() - at >= MANUAL_SYNC_COOLDOWN_MS) manualSyncAt.delete(key);
     manualSyncAt.set(tag, now());
-    return syncNow([tag]);
+    await syncNow([tag]);
+    return getStatus(visibleProfileIds);
   };
 
   const importHistorical = (parsed: ParsedHistoricalImport, kind: "operator_snapshot" | "user_import", label?: string): TrackerImportResult => {
@@ -1117,10 +1187,12 @@ export const createTrackerService = (options: TrackerServiceOptions): TrackerSer
     if (timer) clearTimeout(timer);
     timer = null;
     for (const controller of activeControllers) controller.abort();
-    activeControllers.clear(); pollingTags.clear(); db.close();
+    activeControllers.clear(); pollingTags.clear();
+    for (const waiting of pollQueue.splice(0)) waiting.done();
+    queuedPolls.clear(); processedBody.clear(); db.close();
   };
 
   reconcileSubscriptions();
   if (autoStart && apiToken) schedule();
-  return { getRegisteredPlayers, getStatus, getSummary, syncNow, requestSync, getBattleCountAudit, getDeckLog, getInsights, getCardStats, getDeckRecord, importHistorical, addManualResult, undoManualResult, close };
+  return { getRegisteredPlayers, getStatus, refreshPlayers, playerChanged, getSummary, syncNow, requestSync, getBattleCountAudit, getDeckLog, getInsights, getCardStats, getDeckRecord, importHistorical, addManualResult, undoManualResult, close };
 };

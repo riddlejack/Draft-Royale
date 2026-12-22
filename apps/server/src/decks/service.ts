@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import type { ArenaCard, ArenaForm, DeckDefinition } from "@draft-royale/shared";
-import { isChaosInfiniteElixirSupportedCard } from "@draft-royale/shared";
+import { isChaosInfiniteElixirSupportedCard, specialSlotsFor } from "@draft-royale/shared";
 
 export class DeckError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
@@ -40,7 +40,9 @@ export function validateLibraryDeck(input: unknown, catalog: readonly ArenaCard[
   const chosen = Object.values(forms);
   const evos = chosen.filter((form) => form === "evolution").length;
   const heroes = chosen.filter((form) => form === "hero" || form === "champion").length;
-  if (evos > 2 || heroes > 2 || evos + heroes > 3 || chosen.filter((form) => form === "champion").length > 1) throw new DeckError(400, "Use at most two Evolutions, two Hero/Champion forms, one Champion, and three special forms total.");
+  // An evolved Champion fills the Wild slot and merges the other two special slots into one.
+  const special = cards.reduce((sum, key) => sum + specialSlotsFor(cardsByKey.get(key), forms[key] ?? "base"), 0);
+  if (evos > 2 || heroes > 2 || special > 3 || chosen.filter((form) => form === "champion").length > 1) throw new DeckError(400, "Use at most two Evolutions, two Hero/Champion forms, one Champion, and three special forms total.");
   if (value.tags !== undefined && (!Array.isArray(value.tags) || value.tags.length > 10)) throw new DeckError(400, "Use at most ten deck tags.");
   return {
     id: typeof value.id === "string" ? value.id.slice(0, 100) : "",

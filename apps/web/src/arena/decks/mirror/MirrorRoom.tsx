@@ -1,129 +1,110 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ChevronLeft, ChevronRight, Copy, ExternalLink, Pencil, Shuffle, Users } from "lucide-react";
-import type { ArenaCard, ArenaCollection, DeckDefinition, MirrorPlaylistKey, MirrorRoomCommand, MirrorRoomCredential, MirrorRoomView } from "@draft-royale/shared";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, Copy, Pencil, Shuffle, Swords, Users, X } from "lucide-react";
+import type { ArenaCard, DeckDefinition, MirrorPlaylistKey, MirrorRoomCommand, MirrorRoomCredential, MirrorRoomView } from "@draft-royale/shared";
+import { useCards } from "../../../site/cards";
+import { useMe } from "../../../site/me";
+import { navigate } from "../../../site/router";
+import { Sheet, toast } from "../../../site/ui";
+import { rememberedAccount } from "../../accounts/accountClient";
 import { ArenaCardFace } from "../../components/ArenaCardFace";
-import { DeckEditor } from "../DeckEditor";
-import { clashDeckLink, createDeckId, deckElixirLabel, orderedDeckKeys } from "../deckUtils";
-import { commandMirrorRoom, createMirrorRoom, getMirrorRoom, joinMirrorRoom, mirrorCommandId, MirrorRoomApiError, readMirrorCredential, writeMirrorCredential } from "./mirrorClient";
-import "./mirror-room.css";
+import { averageElixir } from "../../components/DeckTray";
+import { QrCode } from "../../components/QrCode";
+import { readSocialIdentity } from "../../socialClient";
+import { clashDeckLink, createDeckId, orderedDeckKeys, parseDeckImport, readSavedDecks } from "../deckUtils";
+import { commandMirrorRoom, createMirrorRoom, forgetMirrorSeat, getMirrorInvite, getMirrorRoom, joinMirrorRoom, mirrorCommandId, MirrorRoomApiError, mirrorSeatFor, readMirrorCredential, rememberMirrorSeat, writeMirrorCredential } from "./mirrorClient";
+import "../../arena.css";
 
-type PendingMirrorCommand =
-  | { action: "next" | "previous" | "shuffle" }
-  | { action: "edit"; deck: DeckDefinition }
-  | { action: "playlist"; playlist: MirrorPlaylistKey };
+type Command = { action: "next" | "previous" | "shuffle" } | { action: "edit"; deck: DeckDefinition } | { action: "playlist"; playlist: MirrorPlaylistKey };
+const messageOf = (error: unknown) => error instanceof MirrorRoomApiError ? error.message : "Something went wrong. Try again.";
+const inviteUrl = (code: string) => `${window.location.origin}/mirror?mirror=${encodeURIComponent(code)}`;
+const knownName = (name: string | null) => !name ? null : name === "Player" ? "Rival" : name;
 
-interface MirrorRoomProps {
-  catalog: readonly ArenaCard[];
-  collection: ArenaCollection;
-  playerName: string;
-  initialCode?: string;
-  onBack: () => void;
-  onCopy: (value: string, message: string) => void;
+function Cards({ deck, byKey, line = false }: { deck: Pick<DeckDefinition, "cards" | "forms">; byKey: ReadonlyMap<string, ArenaCard>; line?: boolean }) {
+  return <div className={line ? "deck-line" : "finish-cards"}>{orderedDeckKeys(deck, byKey).map((key) => { const card = byKey.get(key); return card ? <span key={key} title={card.name}><ArenaCardFace card={card} form={deck.forms?.[key] ?? "base"} /></span> : null; })}</div>;
 }
 
-const messageOf = (error: unknown) => error instanceof Error ? error.message : "Same-deck room unavailable.";
-const newSharedDeck = (): DeckDefinition => ({ id: createDeckId(), name: "Shared deck", mode: "custom", cards: [], forms: {}, source: { kind: "local", label: "Made for this room" } });
-
-export function MirrorRoom({ catalog, collection, playerName, initialCode = "", onBack, onCopy }: MirrorRoomProps) {
-  const [credential, setCredential] = useState<MirrorRoomCredential | null>(readMirrorCredential);
+export function MirrorRoom() {
+  const catalog = useCards(); const cards = useMemo(() => [...catalog.values()], [catalog]); const byKey = useMemo(() => new Map(cards.map((card) => [card.key, card])), [cards]);
+  const me = useMe(); const name = me?.name ?? rememberedAccount()?.displayName ?? "Player";
+  const [invited] = useState(() => new URLSearchParams(window.location.search).get("mirror") ?? "");
+  const [credential, setCredential] = useState<MirrorRoomCredential | null>(() => invited ? mirrorSeatFor(invited) : readMirrorCredential());
+  const [invite, setInvite] = useState<{ hostName: string; full: boolean } | "gone" | null>(null);
   const [room, setRoom] = useState<MirrorRoomView | null>(null);
-  const [name, setName] = useState(playerName || "Player");
-  const [code, setCode] = useState(initialCode);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
-  const [editing, setEditing] = useState<DeckDefinition | null>(null);
-  const [startingDeck, setStartingDeck] = useState<DeckDefinition | null>(null);
-  const roomRef = useRef<MirrorRoomView | null>(null);
-  const cardsByKey = useMemo(() => new Map(catalog.map((card) => [card.key, card])), [catalog]);
-  const displayedDeckKeys = room ? orderedDeckKeys(room.deck) : [];
-  roomRef.current = room;
+  const [pending, setPending] = useState(false); const [error, setError] = useState(""); const [choosing, setChoosing] = useState(false); const [link, setLink] = useState("");
+  const roomRef = useRef<MirrorRoomView | null>(null); roomRef.current = room;
 
   useEffect(() => {
     if (!credential) return;
-    const abort = new AbortController();
-    let busy = false;
+    const abort = new AbortController(); let busy = false;
     const refresh = async () => {
       if (busy || abort.signal.aborted) return;
       busy = true;
-      try {
-        const response = await getMirrorRoom(credential, abort.signal);
-        setRoom((current) => !current || response.room.revision >= current.revision ? response.room : current);
-      } catch (failure) {
-        if (!abort.signal.aborted) setError(messageOf(failure));
+      try { const next = await getMirrorRoom(credential, abort.signal); writeMirrorCredential(credential); rememberMirrorSeat(next.room.code, credential); setRoom((current) => !current || next.room.revision >= current.revision ? next.room : current); setError(""); }
+      catch (failure) {
+        if (abort.signal.aborted) return;
+        // A room that is gone sends the player back to the start instead of an endless error.
+        if (failure instanceof MirrorRoomApiError && [401, 404, 410].includes(failure.status)) { forgetMirrorSeat(credential.roomId); writeMirrorCredential(null); setCredential(null); setRoom(null); } else setError("Reconnecting");
       } finally { busy = false; }
     };
-    void refresh();
-    const interval = window.setInterval(() => void refresh(), 1200);
-    return () => { abort.abort(); clearInterval(interval); };
+    void refresh(); const timer = setInterval(() => void refresh(), 1200);
+    return () => { abort.abort(); clearInterval(timer); };
   }, [credential]);
 
-  const acceptSession = (session: { credential: MirrorRoomCredential; room: MirrorRoomView }) => {
-    writeMirrorCredential(session.credential); setCredential(session.credential); setRoom(session.room); setError("");
-  };
+  useEffect(() => {
+    if (!invited || credential) return;
+    const abort = new AbortController();
+    getMirrorInvite(invited, abort.signal).then(setInvite, (failure: unknown) => { if (failure instanceof MirrorRoomApiError && failure.status === 404) setInvite("gone"); });
+    return () => abort.abort();
+  }, [invited, credential]);
+
   const run = async (action: () => Promise<void>) => {
     if (pending) return;
     setPending(true); setError("");
-    try { await action(); } catch (failure) { setError(messageOf(failure)); }
-    finally { setPending(false); }
+    try { await action(); } catch (failure) { setError(messageOf(failure)); } finally { setPending(false); }
   };
-  const command = async (input: PendingMirrorCommand) => {
+  const enter = (session: { credential: MirrorRoomCredential; room: MirrorRoomView }) => { writeMirrorCredential(session.credential); rememberMirrorSeat(session.room.code, session.credential); setCredential(session.credential); setRoom(session.room); window.history.replaceState(null, "", "/mirror"); };
+  const share = useCallback(async (code: string) => {
+    try { if (navigator.share && matchMedia("(pointer: coarse)").matches) await navigator.share({ title: "Same-deck battle", url: inviteUrl(code) }); else { await navigator.clipboard.writeText(inviteUrl(code)); toast("Link copied"); } } catch { /* The link is on screen. */ }
+  }, []);
+  const command = async (input: Command) => {
     if (!credential || !roomRef.current) return;
-    const send = (expectedRevision: number) => commandMirrorRoom(credential, { ...input, expectedRevision, commandId: mirrorCommandId() } as MirrorRoomCommand);
-    try {
-      const response = await send(roomRef.current.revision);
-      setRoom(response.room);
-    } catch (failure) {
-      const retryableConflict = input.action !== "edit" && failure instanceof MirrorRoomApiError && failure.status === 409 && failure.code === "REVISION_CONFLICT";
-      if (!retryableConflict) throw failure;
-      // A 409 guarantees the first command was not applied. Refresh and retry this
-      // navigation once with a fresh operation id; edits always remain user-reviewed.
-      const latest = await getMirrorRoom(credential);
-      setRoom(latest.room);
-      const retried = await send(latest.room.revision);
-      setRoom(retried.room);
+    const send = async (expectedRevision: number) => setRoom((await commandMirrorRoom(credential, { ...input, expectedRevision, commandId: mirrorCommandId() } as MirrorRoomCommand)).room);
+    try { await send(roomRef.current.revision); }
+    catch (failure) {
+      if (input.action === "edit" || !(failure instanceof MirrorRoomApiError) || failure.code !== "REVISION_CONFLICT") throw failure;
+      await send((await getMirrorRoom(credential)).room.revision);
     }
   };
-  const leave = () => { writeMirrorCredential(null); setCredential(null); setRoom(null); setEditing(null); };
+  const leave = () => { writeMirrorCredential(null); setCredential(null); setRoom(null); navigate("/draft"); };
+  const useDeck = (deck: DeckDefinition) => void run(async () => { await command({ action: "edit", deck: { ...deck, id: createDeckId() } }); setChoosing(false); setLink(""); });
+  const pasted = link.trim() ? parseDeckImport(link, cards) : null;
 
-  if (startingDeck && !room) return <DeckEditor catalog={catalog} collection={collection} initialDeck={startingDeck} onBack={() => setStartingDeck(null)} onCopy={onCopy} saveLabel="Start shared room" onSave={async (deck) => {
-    acceptSession(await createMirrorRoom(name.trim(), "classics", deck));
-    setStartingDeck(null);
-  }} />;
+  if (credential && !room) return <main className="page"><div className="skel" /></main>;
+  const host = invite && invite !== "gone" ? knownName(invite.hostName) : null; const closed = invite === "gone" ? "This room is gone" : invite?.full ? "This room is full" : "";
+  if (!room) return <main className="page"><div className="same-deck">
+    <div className="join-art" aria-hidden="true">{["knight", "knight"].map((key, index) => <img key={index} src={`/assets/placeholder-card.svg#${key}`} alt="" />)}</div>
+    <div className="stack" style={{ textAlign: "center" }}><h1 className="h1">Same deck</h1><p className="dim">{host && !closed ? `with ${host}` : "One deck, both play it"}</p></div>
+    {(closed || error) && <p className={closed ? "h2" : "loss"} role="alert" style={{ textAlign: "center" }}>{closed || error}</p>}
+    {invited && !closed ? <button className="btn gold big" disabled={pending} onClick={() => void run(async () => enter(await joinMirrorRoom(name, invited)))}><Users size={19} />Join room</button> : null}
+    <button className={`btn big ${invited && !closed ? "" : "gold"}`} disabled={pending} onClick={() => void run(async () => { const session = await createMirrorRoom(name, "classics"); enter(session); void share(session.room.code); })}><Swords size={19} />{invited ? "Start a new room" : "Play a friend"}</button>
+  </div></main>;
 
-  if (editing && room) return <DeckEditor catalog={catalog} collection={collection} initialDeck={editing} onBack={() => setEditing(null)} onCopy={onCopy} saveLabel="Update shared deck" onSave={async (deck) => {
-    // Let DeckEditor own the pending/error state. A revision conflict stays visible in
-    // the editor; polling refreshes roomRef so a deliberate second save uses the latest revision.
-    await command({ action: "edit", deck });
-    setEditing(null);
-  }} />;
-
-  if (!room) return <section className="mirror-room-entry">
-    <header className="deck-workshop-toolbar"><button className="deck-back" onClick={onBack} aria-label="Back to decks"><ArrowLeft size={20} /></button><div><h1>Same-deck battle</h1><span>One deck. Both players.</span></div><span /></header>
-    <div className="mirror-entry-emblem"><Users aria-hidden="true" size={74} strokeWidth={1.35} /><h2>Choose one deck. Share it with a friend.</h2><p>Start with a classic deck, or build and import a legal eight-card deck. Both players receive the same cards and forms.</p></div>
-    <label>Player name<input value={name} maxLength={24} onChange={(event) => setName(event.target.value)} /></label>
-    <button className="mirror-primary" disabled={pending || !name.trim()} onClick={() => void run(async () => acceptSession(await createMirrorRoom(name.trim(), "classics")))}><Users size={18} /> Start from a classic deck</button>
-    <button className="mirror-build" disabled={!name.trim()} onClick={() => setStartingDeck(newSharedDeck())}><Pencil size={16} /> Build or import a deck</button>
-    <div className="mirror-join"><span>or join a friend</span><div><input value={code} onChange={(event) => setCode(event.target.value.toUpperCase())} placeholder="ROOM CODE" maxLength={12} /><button disabled={pending || !name.trim() || !code.trim()} onClick={() => void run(async () => acceptSession(await joinMirrorRoom(name.trim(), code)))}>Join</button></div></div>
-    {error && <p className="mirror-error" role="alert">{error}</p>}
-  </section>;
-
-  const deckLink = clashDeckLink(room.deck, cardsByKey);
-  const inviteUrl = `${window.location.origin}${window.location.pathname}?mirror=${encodeURIComponent(room.code)}#decks`;
-  const canBrowse = room.playlistCount > 0;
-
-  return <section className="mirror-room-screen">
-    <header className="deck-workshop-toolbar"><button className="deck-back" onClick={onBack} aria-label="Back to decks"><ArrowLeft size={20} /></button><div><h1>Same-deck battle</h1><span>{room.guestName ? `${room.hostName} + ${room.guestName}` : "Waiting for friend"}</span></div><button className="mirror-leave" onClick={leave}>Leave</button></header>
-    <section className="mirror-invite"><div><span>Room code</span><strong>{room.code}</strong></div><button onClick={() => onCopy(inviteUrl, "Same-deck room invite copied.")}><Copy size={15} /> Invite friend</button></section>
-    <nav className="mirror-playlists" aria-label="Deck playlists">{room.availablePlaylists.map((playlist) => <button key={playlist.id} disabled={!room.canEdit || pending || playlist.count === 0} title={playlist.count === 0 ? "No decks here yet. Build or import one instead." : undefined} className={playlist.id === room.playlist ? "is-active" : ""} onClick={() => void run(() => command({ action: "playlist", playlist: playlist.id }))}><strong>{playlist.label}</strong><span>{playlist.count} decks</span></button>)}</nav>
-    <section className="mirror-current-deck">
-      <header><div><span>{room.index < 0 ? "Custom shared deck" : room.playlist === "classics" ? "Classic deck" : "Community deck"}</span><h2>{room.deck.name}</h2><p>{room.deck.description ?? "Eight cards shared exactly with both players."}</p></div><b>{room.index >= 0 ? `${room.index + 1} / ${room.playlistCount}` : "Custom"}</b></header>
-      <div className="mirror-deck-grid">{displayedDeckKeys.map((key) => { const card = cardsByKey.get(key); const form = room.deck.forms?.[key] ?? "base"; return card ? <div key={key} title={card.forms.find((candidate) => candidate.key === form)?.label ?? card.name}><ArenaCardFace card={card} form={form} /><strong>{card.name}</strong></div> : null; })}</div>
-      <div className="mirror-deck-meta"><span>{deckElixirLabel(room.deck, catalog)}</span><details><summary>Deck details</summary><span>{room.deck.source.label}</span></details></div>
-      {room.canEdit && <div className="mirror-control-deck"><button disabled={pending || !room.canGoPrevious} onClick={() => void run(() => command({ action: "previous" }))}><ChevronLeft size={19} /> Previous</button><button disabled={pending || !canBrowse} onClick={() => void run(() => command({ action: "shuffle" }))}><Shuffle size={18} /> Shuffle</button><button disabled={pending || !canBrowse} onClick={() => void run(() => command({ action: "next" }))}>Next <ChevronRight size={19} /></button></div>}
-      {!room.canEdit && <p className="mirror-following">The host controls the playlist. This deck updates here for both players.</p>}
-      <div className="mirror-deck-actions"><button disabled={!deckLink} onClick={() => onCopy(deckLink, "Same-deck link copied.")}><Copy size={16} /> Copy deck</button>{deckLink && <a href={deckLink} target="_blank" rel="noreferrer">Open in Clash <ExternalLink size={15} /></a>}{room.canEdit && <button onClick={() => setEditing(room.deck)}><Pencil size={15} /> Build or import</button>}</div>
-    </section>
-    <p className="mirror-room-note">Both players import this deck and choose the same tower troop. In a Friendly 1v1, long-press the battle button and enable Fixed card order before starting. This website cannot change Clash Royale settings.</p>
-    {error && <p className="mirror-error" role="alert">{error}</p>}
-  </section>;
+  const deckLink = clashDeckLink(room.deck, byKey); const guest = knownName(room.guestName);
+  const saved = choosing ? readSavedDecks(readSocialIdentity()?.profileId) : [];
+  return <main className="page"><div className="same-deck">
+    <div className="row"><button className="btn sm icon" onClick={leave} aria-label="Leave room"><X size={18} /></button><h1 className="h2">Same deck</h1><span className="small dim" style={{ marginLeft: "auto" }}>{guest ? room.viewer === "a" ? `with ${guest}` : `with ${knownName(room.hostName)}` : <span className="row" style={{ gap: 8 }}><span className="live-dot" />Waiting for your friend</span>}</span></div>
+    {!guest && <section className="same-invite"><QrCode text={inviteUrl(room.code)} /><button className="btn" onClick={() => void share(room.code)}><Copy size={16} />Share link</button></section>}
+    {room.canEdit && <div className="row wrap">{room.availablePlaylists.filter((playlist) => playlist.count > 0 && playlist.id !== "mirror").map((playlist) => <button key={playlist.id} className="chip" aria-pressed={playlist.id === room.playlist && room.index >= 0} disabled={pending} onClick={() => void run(() => command({ action: "playlist", playlist: playlist.id }))}>{playlist.label}</button>)}<button className="chip" aria-pressed={room.index < 0} onClick={() => setChoosing(true)}><Pencil size={14} />Your own</button></div>}
+    <section className="finish-deck"><header><h2 className="h2 truncate">{room.deck.name}</h2><span className="tray-count"><i className="elixir-dot" />{averageElixir(room.deck.cards.map((cardKey) => ({ cardKey, form: "base", pickedBy: "a" })), byKey)}</span></header><Cards deck={room.deck} byKey={byKey} /></section>
+    {room.canEdit && room.playlistCount > 0 && <div className="deck-steps"><button className="btn icon" aria-label="Previous deck" disabled={pending || !room.canGoPrevious} onClick={() => void run(() => command({ action: "previous" }))}><ChevronLeft size={20} /></button><button className="btn" disabled={pending} onClick={() => void run(() => command({ action: "shuffle" }))}><Shuffle size={17} />Shuffle</button><button className="btn icon" aria-label="Next deck" disabled={pending} onClick={() => void run(() => command({ action: "next" }))}><ChevronRight size={20} /></button></div>}
+    {deckLink && <a className="btn gold big" href={deckLink} target="_blank" rel="noreferrer"><Swords size={19} />Open in Clash Royale</a>}
+    {error && !choosing && <p className="loss" role="alert">{error}</p>}
+    {choosing && <Sheet title="Pick a deck" onClose={() => setChoosing(false)}>
+      <input className="text-field" value={link} onChange={(event) => setLink(event.target.value)} placeholder="Paste a deck link" aria-label="Paste a deck link" autoComplete="off" />
+      {link.trim() && (pasted ? <button className="pick-deck" disabled={pending} onClick={() => useDeck({ id: "", name: "Shared deck", mode: "custom", cards: pasted, forms: {}, source: { kind: "local", label: "Pasted" } })}><strong>Use this deck</strong><Cards deck={{ cards: pasted, forms: {} }} byKey={byKey} line /></button> : <p className="loss small" role="alert">Not a deck link</p>)}
+      {saved.map((deck) => <button className="pick-deck" key={deck.id} disabled={pending} onClick={() => useDeck(deck)}><strong className="truncate">{deck.name}</strong><Cards deck={deck} byKey={byKey} line /></button>)}
+      {!saved.length && !link && <p className="dim small">No saved decks</p>}
+      {error && <p className="loss small" role="alert">{error}</p>}
+    </Sheet>}
+  </div></main>;
 }

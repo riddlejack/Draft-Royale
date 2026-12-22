@@ -1,19 +1,19 @@
 {
   "schemaVersion": 1,
-  "asOf": "2026-09-20",
-  "generatedAt": "2026-09-20T16:59:48.932Z",
+  "asOf": "2026-12-22",
+  "generatedAt": "2026-12-22T17:50:52.005Z",
   "output": "data/catalog/arena-catalog.json",
   "scope": {
-    "included": "All normal playable battle-card identities and released base, Evolution, Hero, or Champion forms available by 2026-09-20.",
-    "excluded": "Tower troops, temporary/event Super cards, and content first released after 2026-09-20."
+    "included": "All normal playable battle-card identities and released base, Evolution, Hero, or Champion forms available by 2026-12-22.",
+    "excluded": "Tower troops, temporary/event Super cards, and content first released after 2026-12-22."
   },
   "counts": {
-    "cards": 123,
-    "forms": 182,
+    "cards": 124,
+    "forms": 188,
     "base": 115,
-    "evolution": 42,
-    "hero": 17,
-    "champion": 8
+    "evolution": 46,
+    "hero": 18,
+    "champion": 9
   },
   "baseline": {
     "authority": "primary",
@@ -40,7 +40,7 @@
         "name": "Royal Chef"
       }
     ],
-    "note": "The token-free refresh never calls the authenticated API or prints credentials. The reviewed July/August changes below advance this snapshot to the cutoff."
+    "note": "The token-free refresh never calls the authenticated API or prints credentials. The reviewed changes below advance this snapshot to the cutoff."
   },
   "primarySources": [
     {
@@ -106,6 +106,40 @@
       "supports": [
         "Minion Giant and Hero Ice Wizard were released by the September 20 cutoff"
       ]
+    },
+    {
+      "id": "supercell-october-season",
+      "publisher": "Supercell / Clash Royale",
+      "title": "New Season: Shocktober",
+      "publishedAt": "2026-10-05",
+      "url": "https://supercell.com/en/games/clashroyale/blog/release-notes/new-season-shocktober/",
+      "supports": [
+        "Hero Electro Wizard",
+        "Electro Giant Evolution"
+      ]
+    },
+    {
+      "id": "supercell-november-season",
+      "publisher": "Supercell / Clash Royale",
+      "title": "New Season: King vs King",
+      "publishedAt": "2026-11-02",
+      "url": "https://supercell.com/en/games/clashroyale/blog/release-notes/new-season-king-vs-king/",
+      "supports": [
+        "Giant Evolution",
+        "Mirror Evolution"
+      ]
+    },
+    {
+      "id": "supercell-december-season",
+      "publisher": "Supercell / Clash Royale",
+      "title": "New Season: Fight the Holiday Spirit!",
+      "publishedAt": "2026-12-01",
+      "url": "https://supercell.com/en/games/clashroyale/blog/release-notes/new-season-fight-the-holiday-spirit/",
+      "supports": [
+        "Barbarian King is a Champion",
+        "Archer Queen Evolution",
+        "A Champion Evolution goes in the Wild slot and leaves one other special slot"
+      ]
     }
   ],
   "supplementalSources": [
@@ -145,6 +179,31 @@
         "Hero Ice Wizard exports as the existing Ice Wizard card ID 26000023"
       ],
       "accessNote": "Direct live copyDeck href reviewed on 2026-09-20; used to corroborate the official release article because the public token-free API does not expose current card data."
+    },
+    {
+      "id": "official-api-cards",
+      "authority": "primary",
+      "publisher": "Supercell / Clash Royale API",
+      "title": "GET /v1/cards",
+      "retrievedAt": "2026-12-22",
+      "url": "https://developer.clashroyale.com/",
+      "supports": [
+        "Card ids, names, elixir, rarities and released forms of the whole catalog",
+        "Barbarian King is 26000108 and costs 7 elixir"
+      ],
+      "accessNote": "Needs a token, so what the catalog is checked against is kept in data/catalog/live-cards.json."
+    },
+    {
+      "id": "royaleapi-archer-queen-evolution-art",
+      "authority": "supplemental",
+      "publisher": "RoyaleAPI",
+      "title": "Archer Queen Evolution card picture",
+      "retrievedAt": "2026-12-22",
+      "url": "https://cdns3.royaleapi.com/cdn-cgi/image/q=100,w=570,format=png/static/img/cards/archer-queen-ev1.png",
+      "supports": [
+        "Archer Queen Evolution artwork"
+      ],
+      "accessNote": "The address the game API gives for this picture answers 404. The copy here is set on the usual 285 by 420 canvas."
     }
   ],
   "reviewedChanges": [
@@ -235,6 +294,73 @@
         "supercell-august-season",
         "supercell-august-balance"
       ]
+    },
+    {
+      "status": "Verified",
+      "cardKey": "electro-wizard",
+      "change": "Hero form added",
+      "effectiveAt": "2026-10-05",
+      "sources": [
+        "supercell-october-season",
+        "official-api-cards"
+      ]
+    },
+    {
+      "status": "Verified",
+      "cardKey": "electro-giant",
+      "change": "Evolution form added",
+      "effectiveAt": "2026-10-05",
+      "sources": [
+        "supercell-october-season",
+        "official-api-cards"
+      ]
+    },
+    {
+      "status": "Verified",
+      "cardKey": "giant",
+      "change": "Evolution form added",
+      "effectiveAt": "2026-11-02",
+      "sources": [
+        "supercell-november-season",
+        "official-api-cards"
+      ]
+    },
+    {
+      "status": "Verified",
+      "cardKey": "mirror",
+      "change": "Evolution form added",
+      "effectiveAt": "2026-11-02",
+      "sources": [
+        "supercell-november-season",
+        "official-api-cards"
+      ]
+    },
+    {
+      "status": "Verified",
+      "cardKey": "barbarian-king",
+      "change": "Added released Champion",
+      "effectiveAt": "2026-12-07",
+      "fields": {
+        "id": 26000108,
+        "elixir": 7,
+        "rarity": "champion",
+        "kind": "troop"
+      },
+      "sources": [
+        "supercell-december-season",
+        "official-api-cards"
+      ]
+    },
+    {
+      "status": "Verified",
+      "cardKey": "archer-queen",
+      "change": "Evolution form added, the first of a Champion",
+      "effectiveAt": "2026-12-07",
+      "sources": [
+        "supercell-december-season",
+        "official-api-cards",
+        "royaleapi-archer-queen-evolution-art"
+      ]
     }
   ],
   "cutoffExclusions": [],
@@ -250,6 +376,7 @@
       "champion"
     ],
     "twoChampionsOrHeroes": "allowed using the Hero and Wild slots",
+    "championEvolution": "Goes in the Wild slot; the other two special slots merge into one that takes an Evolution, Hero or Champion.",
     "dualEvolutionHeroCard": "Supercell documents one card in the Wild slot switching between its unlocked Evolution and Hero abilities.",
     "simultaneousDuplicateBaseIdentity": {
       "status": "Open",
@@ -257,7 +384,8 @@
     },
     "sources": [
       "supercell-slot-rework",
-      "supercell-two-champions"
+      "supercell-two-champions",
+      "supercell-december-season"
     ]
   },
   "modelingNotes": [
@@ -279,14 +407,14 @@
     "implementationGuidance": "Keep exporting ordered base IDs. Do not guess form markers; show selected forms beside the link so the player can set the Evolution, Hero, and Wild slots in game."
   },
   "assets": {
-    "required": 182,
-    "verifiedThisRun": 182,
-    "changedThisRun": 2,
+    "required": 187,
+    "verifiedThisRun": 0,
+    "changedThisRun": 0,
     "sources": {
-      "officialApiCdn": "Official iconUrls from the June 25 API snapshot, plus validated Hero CDN URLs for Valkyrie and Berserker.",
+      "officialApiCdn": "Official iconUrls from the June 25 API snapshot, plus current ones for later forms and Barbarian King.",
       "officialNewsCdn": "Official Supercell article artwork for Ronin, Elite Barbarians Evolution, Minion Giant, and Hero Ice Wizard, whose current icon URLs were absent from the snapshot."
     },
-    "verification": "Every referenced file returned HTTP 200 and passed PNG signature/IHDR dimension checks."
+    "verification": "Skipped by --offline or --skip-assets; existing files are checked below."
   },
   "refresh": {
     "command": "node scripts/refresh-arena-catalog.mjs",
@@ -295,32 +423,47 @@
       {
         "id": "supercell-ronin-release",
         "status": "verified",
-        "bytes": 50167
+        "bytes": 50055
       },
       {
         "id": "supercell-august-season",
         "status": "verified",
-        "bytes": 52646
+        "bytes": 52534
       },
       {
         "id": "supercell-august-balance",
         "status": "verified",
-        "bytes": 150285
+        "bytes": 150173
       },
       {
         "id": "supercell-slot-rework",
         "status": "verified",
-        "bytes": 79674
+        "bytes": 79562
       },
       {
         "id": "supercell-two-champions",
         "status": "verified",
-        "bytes": 121016
+        "bytes": 120904
       },
       {
         "id": "supercell-september-season",
         "status": "verified",
-        "bytes": 76141
+        "bytes": 76029
+      },
+      {
+        "id": "supercell-october-season",
+        "status": "verified",
+        "bytes": 55095
+      },
+      {
+        "id": "supercell-november-season",
+        "status": "verified",
+        "bytes": 54408
+      },
+      {
+        "id": "supercell-december-season",
+        "status": "verified",
+        "bytes": 117101
       }
     ]
   }

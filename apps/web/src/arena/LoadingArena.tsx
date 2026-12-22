@@ -1,54 +1,46 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, Swords } from "lucide-react";
-import type { ArenaCard, ArenaView } from "@draft-royale/shared";
+import { filterArenaCards, type ArenaCard, type ArenaView } from "@draft-royale/shared";
+import { X } from "lucide-react";
+import { twistLine, twistOf } from "./components/rules";
+import { rivalName } from "./components/useArenaRoom";
 
-export function LoadingArena({ room, cards, onLoaded, onLeave }: { room: ArenaView; cards: ArenaCard[]; onLoaded: () => Promise<void>; onLeave: () => void }) {
-  const [progress, setProgress] = useState(0);
-  const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  const action = useRef(onLoaded);
-  action.current = onLoaded;
-  const keys = [...room.board.map((cell) => cell.cardKey), ...room.participants.flatMap((player) => player.deck.map((entry) => entry.cardKey))].join(",");
-  const urls = useMemo(() => {
-    const board = new Set(keys.split(","));
-    const relevant = room.settings.mode === "mega" ? cards.filter((card) => board.has(card.key)) : cards;
-    return [...new Set(["/assets/placeholder-card.svg", ...relevant.flatMap((card) => card.forms.map((form) => form.asset))])];
-  }, [cards, keys, room.settings.mode]);
+/** The dealt cards' images, kept so that their decoded pixels are still there when the board draws them. */
+let ready: HTMLImageElement[] = [];
+/** Later offers are secret, so the whole pool's small art comes in quietly behind the first one, a few cards at a time. */
+function fetchRest(cards: readonly ArenaCard[], dealt: ReadonlySet<ArenaCard>) {
+  if ((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) return;
+  const urls = cards.filter((card) => !dealt.has(card)).flatMap((card) => card.forms.find((form) => form.key === "base")?.asset ?? card.forms[0]?.asset ?? []);
+  const next = () => { const url = urls.shift(); if (!url) return; const img = new Image(); img.fetchPriority = "low"; img.onload = img.onerror = next; img.src = url; ready.push(img); };
+  for (let index = 0; index < 4; index += 1) next();
+}
+
+/** Loads the dealt cards' art, then reports ready once somebody is actually looking at this screen. */
+export function LoadingArena({ room, cards, onClose, onLoaded }: { room: ArenaView; cards: ArenaCard[]; onClose: () => void; onLoaded: () => Promise<unknown> }) {
+  const [progress, setProgress] = useState(0); const [failed, setFailed] = useState(false); const [attempt, setAttempt] = useState(0);
+  const report = useRef(onLoaded); report.current = onLoaded;
+  const keys = [...new Set([...room.board.map((cell) => cell.cardKey), ...room.participants.flatMap((player) => player.deck.map((entry) => entry.cardKey))])].sort().join(",");
+  const dealt = useMemo(() => { const wanted = new Set(keys.split(",")); return cards.filter((card) => wanted.has(card.key)); }, [cards, keys]);
   const loaded = room.participants.find((player) => player.seat === room.viewer)?.loaded;
+  const rival = room.participants.find((player) => player.seat !== room.viewer);
   useEffect(() => {
-    if (!cards.length || loaded) return;
-    let disposed = false;
-    let completed = 0;
-    let cursor = 0;
+    if (!dealt.length || loaded) return;
+    let live = true; let done = 0; ready = []; let next = 0; let stopWaiting = () => undefined as void;
     setFailed(false); setProgress(0);
-    const preload = (src: string) => new Promise<void>((resolve, reject) => {
-      const img = new Image();
-      const timer = setTimeout(() => { img.onload = null; img.onerror = null; reject(new Error("Image timeout")); }, 30_000);
-      img.onload = () => { clearTimeout(timer); resolve(); };
-      img.onerror = () => { clearTimeout(timer); reject(new Error("Image unavailable")); };
-      img.src = src;
+    const urls = ["/assets/placeholder-card.svg", ...dealt.flatMap((card) => card.forms.filter((form) => room.settings.specialForms || form.key === "base").map((form) => form.asset))];
+    const image = (url: string) => new Promise<void>((resolve, reject) => {
+      const img = new Image(); const timer = setTimeout(() => reject(new Error("timeout")), 30_000);
+      img.onload = () => { clearTimeout(timer); ready.push(img); void img.decode().catch(() => undefined).then(() => resolve()); }; img.onerror = () => { clearTimeout(timer); reject(new Error("unavailable")); }; img.src = url;
     });
-    const worker = async () => {
-      while (cursor < urls.length && !disposed) {
-        const url = urls[cursor++]!;
-        await preload(url);
-        completed += 1;
-        if (!disposed) setProgress(completed / urls.length);
-      }
-    };
-    void Promise.all([document.fonts.load("16px Supercell"), ...Array.from({ length: 6 }, worker)])
-      .then(async () => { if (!disposed) await action.current(); })
-      .catch(() => { if (!disposed) setFailed(true); });
-    return () => { disposed = true; };
-  }, [attempt, cards.length, loaded, urls]);
-  return <div className="loading-scene room-scene">
-    <header className="scene-toolbar"><button className="icon-button" onClick={onLeave} aria-label="Back to home"><ChevronLeft /></button><span>{room.settings.mirrorMode ? "Preparing the shared deck" : "Preparing the arena"}</span><Swords size={24} /></header>
-    <div className="loading-stage-content"><div className="loading-card-fan" aria-hidden="true">{["knight", "pekka", "wizard"].map((key) => <img key={key} src={cards.find((card) => card.key === key)?.forms[0]?.asset} alt="" />)}</div>
-      <h1>{failed ? "A little connection trouble" : loaded ? "Waiting for your rival" : "Getting your cards ready"}</h1>
-      <p>{failed ? "Some artwork couldn't load. Try again when your connection is ready." : loaded ? "Your cards are ready. The draft starts when both players are loaded." : "The timer starts after both players are ready to play."}</p>
-      <progress aria-label="Card artwork loading" value={loaded ? 1 : progress} max={1} />
-      <div className="loading-player-status">{room.participants.map((player) => <span key={player.seat}>{player.loaded ? "✓" : "…"} {player.name}</span>)}</div>
-      {failed && <button className="royale-button gold" onClick={() => setAttempt((value) => value + 1)}>Retry loading</button>}
-    </div>
-  </div>;
+    const worker = async () => { while (live && next < urls.length) { await image(urls[next++]!); done += 1; if (live) setProgress(done / urls.length); } };
+    const visible = () => document.hidden ? new Promise<void>((resolve) => {
+      const check = () => { if (!document.hidden) { document.removeEventListener("visibilitychange", check); resolve(); } };
+      document.addEventListener("visibilitychange", check); stopWaiting = () => document.removeEventListener("visibilitychange", check);
+    }) : Promise.resolve();
+    void Promise.all(Array.from({ length: 8 }, worker)).then(visible).then(async () => { if (!live) return; if (room.settings.mode !== "mega") fetchRest(filterArenaCards(cards, room.settings), new Set(dealt)); await report.current(); }).catch(() => { if (live) setFailed(true); });
+    return () => { live = false; stopWaiting(); };
+  }, [attempt, cards, dealt, loaded, room.settings]);
+  return <main className="full loading-arena"><button className="btn sm icon loading-close" onClick={onClose} aria-label="Close"><X size={18} /></button><div className="loading-in">
+    {failed ? <><h1 className="h2">Cards did not load</h1><button className="btn gold big" onClick={() => setAttempt((value) => value + 1)}>Try again</button></>
+      : <><h1 className="h2">{loaded ? `Waiting for ${rivalName(rival)}` : "Dealing"}</h1>{twistOf(room.settings) !== "none" && <p className="join-line">{twistLine(room.settings)}</p>}<div className="meter"><i style={{ width: `${(loaded ? 1 : progress) * 100}%` }} /></div></>}
+  </div></main>;
 }

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MirrorRoomCredential } from "@draft-royale/shared";
-import { commandMirrorRoom, createMirrorRoom, joinMirrorRoom, readMirrorCredential, writeMirrorCredential } from "./mirrorClient";
+import { commandMirrorRoom, createMirrorRoom, forgetMirrorSeat, joinMirrorRoom, mirrorSeatFor, readMirrorCredential, rememberMirrorSeat, writeMirrorCredential } from "./mirrorClient";
 
 const credential: MirrorRoomCredential = { roomId: "mirror-room", seat: "a", token: "secret-token" };
 const response = { credential, room: { id: "mirror-room" } };
@@ -34,6 +34,12 @@ describe("Mirror room client", () => {
       headers: expect.objectContaining({ Authorization: "Bearer secret-token" }),
       body: JSON.stringify({ action: "next", expectedRevision: 7, commandId: "next-7" }),
     }));
+  });
+
+  it("finds a player's seat again from the same invite link", () => {
+    const store = new Map<string, string>(); vi.stubGlobal("localStorage", { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => store.set(key, value), removeItem: (key: string) => store.delete(key) });
+    rememberMirrorSeat("ABCD12", credential); expect(mirrorSeatFor("abcd-12")).toEqual(credential); expect(mirrorSeatFor("OTHER1")).toBeNull();
+    forgetMirrorSeat(credential.roomId); expect(mirrorSeatFor("ABCD12")).toBeNull();
   });
 
   it("round-trips only a well-shaped saved credential", () => {

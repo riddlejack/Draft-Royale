@@ -96,7 +96,8 @@ export interface AuthenticatedSocialProfile {
 }
 
 export interface SocialService {
-  createProfile(input: { displayName: unknown; credentialToken?: unknown }): SocialProfileResponse & { created: boolean };
+  /** `admit` runs only when a new profile is about to be stored, and may throw to refuse it. */
+  createProfile(input: { displayName: unknown; credentialToken?: unknown }, admit?: () => void): SocialProfileResponse & { created: boolean };
   authenticate(token: string): AuthenticatedSocialProfile;
   getState(auth: AuthenticatedSocialProfile): SocialState;
   updateProfile(auth: AuthenticatedSocialProfile, input: { displayName: unknown; commandId: unknown }): SocialState;
@@ -273,6 +274,8 @@ export const createSocialService = (options: SocialServiceOptions): SocialServic
 
   const expirePending = () => {
     const timestamp = now();
+    // This runs on every state read, and an UPDATE takes the write lock even when nothing has expired.
+    if (!db.prepare("SELECT 1 FROM social_invites WHERE status = 'pending' AND expires_at <= ? LIMIT 1").get(timestamp)) return;
     db.prepare("UPDATE social_invites SET status = 'expired', responded_at = expires_at WHERE status = 'pending' AND expires_at <= ?").run(timestamp);
   };
 
@@ -363,7 +366,7 @@ export const createSocialService = (options: SocialServiceOptions): SocialServic
     return { profile: row, token };
   };
 
-  const createProfile = (input: { displayName: unknown; credentialToken?: unknown }) => {
+  const createProfile = (input: { displayName: unknown; credentialToken?: unknown }, admit?: () => void) => {
     ensureOpen();
     const displayName = requireDisplayName(input.displayName);
     const token = input.credentialToken === undefined ? makeToken() : requireString(input.credentialToken, "credentialToken", 64);
@@ -373,6 +376,7 @@ export const createSocialService = (options: SocialServiceOptions): SocialServic
       const auth = { profile: existing, token };
       return { created: false, credential: { profileId: existing.id, token }, state: getState(auth) };
     }
+    admit?.();
     let id = "";
     for (let attempt = 0; attempt < 8; attempt += 1) {
       const candidate = makeId("sp");

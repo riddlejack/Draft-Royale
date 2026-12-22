@@ -1,4 +1,4 @@
-import { ARENA_MEGA_MAX_POOL_SIZE, isChaosInfiniteElixirBattleMode, isArenaElixirRanges, type ArenaSettings } from "@draft-royale/shared";
+import { ARENA_MEGA_MAX_POOL_SIZE, arenaVariant, isChaosInfiniteElixirBattleMode, isArenaElixirRanges, type ArenaSettings } from "@draft-royale/shared";
 
 export const SAVED_SETUPS_VERSION = 1;
 export const SAVED_SETUPS_LIMIT = 12;
@@ -54,6 +54,10 @@ export function sanitizeSavedSettings(value: unknown): ArenaSettings | null {
   if (typeof input.specialForms !== "boolean" || typeof input.battleMode !== "string" || !input.battleMode.trim() || input.battleMode.length > 80) return null;
   if (input.groupedSpecialRounds !== undefined && typeof input.groupedSpecialRounds !== "boolean") return null;
   if (input.mirrorMode !== undefined && typeof input.mirrorMode !== "boolean") return null;
+  if (input.blind !== undefined && typeof input.blind !== "boolean") return null;
+  // "quad" was a twist before Quad became a board.
+  if (input.twist !== undefined && !["quad", "sabotage", "steal", "ban"].includes(String(input.twist))) return null;
+  if (input.offerSize !== undefined && input.offerSize !== 3 && input.offerSize !== 4) return null;
   const minElixir = optionalNumber(input.minElixir);
   const maxElixir = optionalNumber(input.maxElixir);
   if (input.elixirRanges !== undefined && !isArenaElixirRanges(input.elixirRanges)) return null;
@@ -82,6 +86,7 @@ export function sanitizeSavedSettings(value: unknown): ArenaSettings | null {
     specialForms: infiniteElixir ? false : input.specialForms,
     ...(infiniteElixir ? { groupedSpecialRounds: false } : input.groupedSpecialRounds === undefined ? {} : { groupedSpecialRounds: input.groupedSpecialRounds }),
     mirrorMode: input.mirrorMode ?? false,
+    ...arenaVariant(input as unknown as ArenaSettings),
     battleMode,
     ...(minElixir === undefined ? {} : { minElixir }),
     ...(maxElixir === undefined ? {} : { maxElixir }),

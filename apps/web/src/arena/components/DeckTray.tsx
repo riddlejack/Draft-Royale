@@ -1,103 +1,36 @@
-import type { ArenaCard, ArenaEntry, ArenaParticipant, ArenaSeat } from "@draft-royale/shared";
-import { ArenaCardFace } from "./ArenaCardFace";
+import { Ban, EyeOff, Hand, Lock, LogOut, WifiOff } from "lucide-react";
+import { memo, type ReactNode } from "react";
+import { deckSlots, isChampionCard, isFixedArenaElixirCost, type ArenaCard, type ArenaEntry, type ArenaParticipant } from "@draft-royale/shared";
+import { ArenaCardFace, FormIcon } from "./ArenaCardFace";
 
-interface DeckTrayProps {
-  participant: ArenaParticipant;
-  cardsByKey: ReadonlyMap<string, ArenaCard>;
-  side: "opponent" | "viewer";
-  concealCards?: boolean;
-  hiddenSide?: "start" | "end";
-  active?: boolean;
-  seat: ArenaSeat;
+const SPECIAL_SLOTS = [{ label: "Evo", form: "evolution" }, { label: "Hero", form: "hero" }, { label: "Wild", form: null }] as const;
+
+/** Places a deck the way the game does: evolution, hero or champion, wild, then the other five. */
+export const slotDeck = (deck: readonly ArenaEntry[], cards: ReadonlyMap<string, ArenaCard>) => deckSlots(deck, (entry) => isChampionCard(cards.get(entry.cardKey)));
+export function averageElixir(deck: readonly ArenaEntry[], cards: ReadonlyMap<string, ArenaCard>) {
+  const costs = deck.map((entry) => cards.get(entry.cardKey)?.elixir).filter((cost): cost is number => cost !== undefined && isFixedArenaElixirCost(cost));
+  return costs.length ? (costs.reduce((sum, cost) => sum + cost, 0) / costs.length).toFixed(1) : null;
 }
 
-interface TrayItem {
-  entry?: ArenaEntry;
-  occupied: boolean;
-  concealed: boolean;
-}
+/** What is left of a player's three bans. */
+export const BanPips = ({ left }: { left: number }) => <span className="ban-pips" aria-hidden="true">{[1, 2, 3].map((pip) => <i key={pip} className={pip <= left ? "" : "is-used"} />)}</span>;
 
-function TraySlot({
-  entry,
-  card,
-  concealed,
-  occupied,
-  seat,
-  index,
-}: {
-  entry?: ArenaEntry;
-  card?: ArenaCard;
-  concealed: boolean;
-  occupied: boolean;
-  seat: ArenaSeat;
-  index: number;
+export const DeckTray = memo(function DeckTray({ participant, name, cards, side, active, special, hidden: unseen = false, disconnected = false, takeable, lifted, onTake, children }: {
+  participant: ArenaParticipant; name: string; cards: ReadonlyMap<string, ArenaCard>; side: "you" | "rival"; active: boolean; special: boolean; disconnected?: boolean; /** Blind drafts: this deck stays face down until the end. */ hidden?: boolean;
+  /** Steal drafts: the cards here that may be taken now. */
+  takeable?: ReadonlySet<string>; lifted?: string; onTake?: (cardKey: string) => void; children?: ReactNode;
 }) {
-  return (
-    <span
-      className={`arena-tray-slot ${occupied ? "is-filled" : ""}`}
-      data-arena-tray-seat={seat}
-      data-arena-tray-slot={index}
-      data-arena-tray-card-key={entry?.cardKey}
-      aria-hidden="true"
-    >
-      {occupied && concealed ? <span className="arena-card-back"><span /></span> : null}
-      {entry && !concealed && card ? (
-        <ArenaCardFace card={card} form={entry.form} className="arena-tray-card" />
-      ) : null}
-    </span>
-  );
-}
-
-export function DeckTray({
-  participant,
-  cardsByKey,
-  side,
-  concealCards = false,
-  hiddenSide = "end",
-  active = false,
-  seat,
-}: DeckTrayProps) {
-  const deckCount = Math.min(8, Math.max(participant.deckCount, participant.deck.length));
-  const visibleEntries = concealCards ? [] : participant.deck.slice(0, deckCount);
-  const hiddenCount = Math.max(0, deckCount - visibleEntries.length);
-  const slots: TrayItem[] = Array.from({ length: 8 }, () => ({ occupied: false, concealed: false }));
-
-  if (hiddenSide === "start" && hiddenCount > 0) {
-    for (let index = 0; index < hiddenCount; index += 1) slots[index] = { occupied: true, concealed: true };
-    const knownStart = 8 - visibleEntries.length;
-    visibleEntries.forEach((entry, index) => {
-      slots[knownStart + index] = { entry, occupied: true, concealed: false };
-    });
-  } else {
-    visibleEntries.forEach((entry, index) => {
-      slots[index] = { entry, occupied: true, concealed: false };
-    });
-    const hiddenStart = hiddenSide === "end" ? 8 - hiddenCount : visibleEntries.length;
-    for (let index = 0; index < hiddenCount; index += 1) {
-      slots[hiddenStart + index] = { occupied: true, concealed: true };
-    }
-  }
-
-  return (
-    <section className={`arena-tray is-${side} ${active ? "is-active" : ""}`} aria-label={`${participant.name}'s deck, ${participant.deckCount} of 8 cards`}>
-      <div className="arena-tray-identity">
-        <span className="arena-crown" aria-hidden="true">♛</span>
-        <span className="arena-player-name">{participant.name}</span>
-        <span className="arena-deck-count">{participant.deckCount}/8</span>
-      </div>
-      <div className="arena-tray-slots">
-        {slots.map((slot, index) => (
-          <TraySlot
-            key={index}
-            entry={slot.entry}
-            card={slot.entry ? cardsByKey.get(slot.entry.cardKey) : undefined}
-            concealed={slot.concealed || Boolean(slot.entry && !cardsByKey.has(slot.entry.cardKey))}
-            occupied={slot.occupied}
-            seat={seat}
-            index={index}
-          />
-        ))}
-      </div>
-    </section>
-  );
-}
+  const slots = slotDeck(participant.deck, cards); const elixir = averageElixir(participant.deck, cards);
+  // Cards the rival holds but we may not see yet lie face down.
+  let hidden = Math.max(0, participant.deckCount - participant.deck.length);
+  const faceDown = slots.map((slot) => !slot && hidden > 0 && Boolean(hidden--));
+  return <section className={`tray is-${side} ${active ? "is-active" : ""}`} aria-label={`${name}, ${participant.deckCount} of 8 cards`}>
+    <header><strong className="truncate">{name}</strong>{side === "rival" && participant.canSteal && <span className="tray-tag is-steal"><Hand size={13} />Can steal</span>}{side === "rival" && participant.bansLeft !== undefined && <span className="tray-tag is-ban" role="img" aria-label={`${participant.bansLeft} bans left`}><Ban size={13} /><BanPips left={participant.bansLeft} /></span>}{unseen && <span className="tray-tag"><EyeOff size={13} />Hidden</span>}{participant.left ? <span className="tray-off"><LogOut size={13} />Left</span> : disconnected && <span className="tray-off"><WifiOff size={13} />Disconnected</span>}<span className="tray-count">{participant.deckCount}/8{elixir && <><i className="elixir-dot" />{elixir}</>}</span>{children}</header>
+    <div className="tray-slots">{slots.map((entry, index) => {
+      const card = entry && cards.get(entry.cardKey); const label = special ? SPECIAL_SLOTS[index] : undefined;
+      return <span className={`tray-slot ${card || faceDown[index] ? "is-filled" : label ? "is-special" : ""}`} key={index} data-tray-seat={participant.seat} data-tray-slot={index} data-tray-card={entry?.cardKey} title={card ? card.name : label?.label}>
+        {card ? <>{onTake ? <button type="button" disabled={!takeable?.has(card.key)} className={`tray-take ${lifted === card.key ? "is-lifted" : ""}`} aria-pressed={lifted === card.key} aria-label={takeable?.has(card.key) ? `Steal ${card.name}` : card.name} onClick={() => onTake(card.key)}><ArenaCardFace card={card} form={entry.form} /></button> : <ArenaCardFace card={card} form={entry.form} />}{entry.stolen && <span className="stolen-mark" role="img" aria-label="Stolen"><Lock size={11} /></span>}</> : faceDown[index] ? <span className="card-back" /> : label && <span className="slot-label">{label.form && <FormIcon form={label.form} />}{label.label}</span>}
+      </span>;
+    })}</div>
+  </section>;
+});

@@ -9,13 +9,14 @@ import { createDeckService } from "../decks/service.js";
 import { createDeckRouter } from "../decks/router.js";
 import { createAccountService, type GoogleClaims } from "../accounts/service.js";
 import { createAccountRouter } from "../accounts/router.js";
-import type { DeckDefinition, DeckCollection } from "@draft-royale/shared";
+import type { ArenaCatalogResponse, DeckDefinition, DeckCollection } from "@draft-royale/shared";
 import { createMirrorRoomService } from "../mirror/service.js";
 import { createMirrorRoomRouter } from "../mirror/router.js";
 import { createTrackerService } from "../tracker/service.js";
 import { createTrackerRouter } from "../tracker/router.js";
 import { createCollectionImportService } from "./collection-import.js";
 import { createCollectionImportRouter } from "./collection-import-router.js";
+import { startRoomCleanup } from "./room-cleanup.js";
 
 export * from "./service.js";
 export * from "./router.js";
@@ -30,10 +31,12 @@ export type ArenaAppOptions = ArenaServiceOptions & {
 
 export const createArenaApp = (options: ArenaAppOptions): Express => {
   const app = express();
+  // One list for every service, so a card released later reaches all of them at once.
+  const catalog = [...options.catalog];
   const service = createArenaService(options);
   const socialService = createSocialService({ arena: service, databasePath: options.databasePath, now: options.now });
-  const deckService = createDeckService({ catalog: options.catalog, databasePath: options.databasePath ?? path.join(repoRoot, "data/private/arena.sqlite"), now: options.now });
-  const collectionImportService = createCollectionImportService({ catalog: options.catalog, apiToken: process.env.CLASH_ROYALE_API_TOKEN, apiBaseUrl: process.env.CLASH_ROYALE_API_BASE_URL, now: options.now });
+  const deckService = createDeckService({ catalog, databasePath: options.databasePath ?? path.join(repoRoot, "data/private/arena.sqlite"), now: options.now });
+  const collectionImportService = createCollectionImportService({ catalog, apiToken: process.env.CLASH_ROYALE_API_TOKEN, apiBaseUrl: process.env.CLASH_ROYALE_API_BASE_URL, now: options.now });
   const accountService = createAccountService({
     social: socialService,
     databasePath: options.databasePath ?? path.join(repoRoot, "data/private/arena.sqlite"),
@@ -43,24 +46,29 @@ export const createArenaApp = (options: ArenaAppOptions): Express => {
     clubTags: options.clubTags ?? (process.env.DRAFT_ROYALE_CLUB_TAGS ?? "").split(",").map((tag) => tag.trim()).filter(Boolean),
     verifyGoogleIdToken: options.verifyGoogleIdToken,
   });
-  const deckSeeds = () => ({ version: 1, generatedAt: new Date().toISOString(), collections: ["video-2v2-decks.json", "classic-decks.json", "official-classic-decks.json"].flatMap((filename) => {
+  // The catalog files only change with a release, so they are read once.
+  const deckSeeds = { version: 1, generatedAt: new Date().toISOString(), collections: ["video-2v2-decks.json", "classic-decks.json", "official-classic-decks.json"].flatMap((filename) => {
     const file = path.join(repoRoot, "data/catalog", filename);
     if (!existsSync(file)) return [];
     const data = JSON.parse(readFileSync(file, "utf8")) as { collections?: DeckCollection[] };
     return data.collections ?? [];
-  }) });
-  const allLibraryDecks = (): DeckDefinition[] => [...deckSeeds().collections.flatMap((collection) => collection.decks ?? []), ...deckService.list()];
-  const librarySeeds = () => deckSeeds();
-  const mirrorRoomService = createMirrorRoomService({ catalog: options.catalog, databasePath: options.databasePath ?? path.join(repoRoot, "data/private/arena.sqlite"), getDecks: allLibraryDecks });
+  }) };
+  // Deck rooms have no sign-in, so they only offer catalog decks; decks players publish are for their friends.
+  const roomDecks: readonly DeckDefinition[] = deckSeeds.collections.flatMap((collection) => collection.decks ?? []);
+  const mirrorRoomService = createMirrorRoomService({ catalog, databasePath: options.databasePath ?? path.join(repoRoot, "data/private/arena.sqlite"), getDecks: () => roomDecks, now: options.now });
   const trackerService = createTrackerService({
     databasePath: options.databasePath ?? path.join(repoRoot, "data/private/arena.sqlite"),
-    getPlayers: () => accountService.list().filter((account): account is typeof account & { tag: string } => account.tag !== null),
+    getPlayers: () => accountService.listTracked(),
     apiToken: process.env.CLASH_ROYALE_API_TOKEN,
     apiBaseUrl: process.env.CLASH_ROYALE_API_BASE_URL,
+    autoStart: process.env.DRAFT_ROYALE_TRACKER_POLLING?.trim().toLowerCase() !== "off",
   });
+  accountService.onTrackedAccountChange((profileId, account) => trackerService.playerChanged(profileId, account));
+  const stopRoomCleanup = startRoomCleanup({ databasePath: options.databasePath ?? path.join(repoRoot, "data/private/arena.sqlite"), now: options.now });
   const closeArena = service.close.bind(service);
   service.close = () => {
     try {
+      stopRoomCleanup();
       trackerService.close();
       mirrorRoomService.close();
       deckService.close();
@@ -72,7 +80,7 @@ export const createArenaApp = (options: ArenaAppOptions): Express => {
   };
   app.use(express.json({ limit: "64kb" }));
   app.use(createSocialRouter(socialService));
-  app.use(createDeckRouter(deckService, socialService, librarySeeds));
+  app.use(createDeckRouter(deckService, socialService, () => deckSeeds));
   app.use(createAccountRouter(accountService, socialService, collectionImportService));
   app.use(createMirrorRoomRouter(mirrorRoomService));
   app.use(createTrackerRouter(trackerService, socialService));
@@ -99,6 +107,7 @@ export const createArenaApp = (options: ArenaAppOptions): Express => {
     response.status(500).json({ error: "Arena request failed", code: "INTERNAL_ERROR" });
   });
   app.locals.arenaService = service;
+  app.locals.updateCatalog = (next: ArenaCatalogResponse) => { service.updateCatalog(next); catalog.splice(0, catalog.length, ...next.cards); };
   app.locals.socialService = socialService;
   app.locals.deckService = deckService;
   app.locals.accountService = accountService;

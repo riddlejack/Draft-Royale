@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import express, { type Request, type RequestHandler, type Router } from "express";
+import { createRateLimiter, ipKey, rateLimitBy } from "../rate-limit.js";
 import type { AuthenticatedSocialProfile, SocialService } from "./service.js";
 import { SocialError } from "./service.js";
 
@@ -18,30 +19,12 @@ type AuthRoute = (auth: AuthenticatedSocialProfile, request: Request, response: 
 
 export const createSocialRouter = (service: SocialService): Router => {
   const router = express.Router();
-  const rateBuckets = new Map<string, { count: number; resetsAt: number }>();
-  const rateLimit: RequestHandler = (request, response, next) => {
-    const timestamp = Date.now();
-    if (rateBuckets.size > 2_048) {
-      for (const [key, bucket] of rateBuckets) if (bucket.resetsAt <= timestamp) rateBuckets.delete(key);
-      while (rateBuckets.size > 4_096) rateBuckets.delete(rateBuckets.keys().next().value as string);
-    }
+  const rateLimit = rateLimitBy(createRateLimiter({ maximum: 60, windowMs: 10_000 }), (request) => {
     const bearer = request.header("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim();
-    const keys = [`ip:${request.ip}`, ...(bearer ? [`auth:${createHash("sha256").update(bearer).digest("hex")}`] : [])];
-    const limited = keys.some((key) => {
-      let bucket = rateBuckets.get(key);
-      if (!bucket || bucket.resetsAt <= timestamp) {
-        bucket = { count: 0, resetsAt: timestamp + 10_000 };
-        rateBuckets.set(key, bucket);
-      }
-      bucket.count += 1;
-      return bucket.count > 60;
-    });
-    if (limited) {
-      response.status(429).json({ error: "Too many social requests", code: "RATE_LIMITED" });
-      return;
-    }
-    next();
-  };
+    return [`ip:${ipKey(request.ip)}`, ...(bearer ? [`auth:${createHash("sha256").update(bearer).digest("hex")}`] : [])];
+  }, "Too many social requests");
+  // Restoring a profile the browser already has is free; only new rows count.
+  const creations = createRateLimiter({ maximum: 60, windowMs: 60 * 60_000 });
   const authenticated = (handler: AuthRoute): RequestHandler => asyncRoute((request, response) => {
     const auth = service.authenticate(tokenFromHeader(request));
     return handler(auth, request, response);
@@ -54,7 +37,12 @@ export const createSocialRouter = (service: SocialService): Router => {
   }, rateLimit);
 
   router.post("/api/social/profiles", asyncRoute((request, response) => {
-    const result = service.createProfile(request.body ?? {});
+    const result = service.createProfile(request.body ?? {}, () => {
+      const waitMs = creations.hit(ipKey(request.ip));
+      if (!waitMs) return;
+      response.setHeader("Retry-After", String(Math.ceil(waitMs / 1_000)));
+      throw new SocialError(429, "Too many new profiles from this connection. Try again later.", "RATE_LIMITED");
+    });
     const { created, ...payload } = result;
     response.status(created ? 201 : 200).json(payload);
   }));

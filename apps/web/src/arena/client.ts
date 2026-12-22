@@ -41,6 +41,10 @@ export async function arenaRequest<T>(path: string, options: { body?: unknown; c
 }
 export const getArenaCatalog = () => arenaRequest<ArenaCatalogResponse>("/catalog");
 export const loadArenaRoom = (credential: ArenaCredential) => arenaRequest<ArenaView>(`/rooms/${encodeURIComponent(credential.roomId)}`, { credential });
+/** Looks at a room without counting as being in it. */
+export const peekArenaRoom = (credential: ArenaCredential) => arenaRequest<ArenaView>(`/rooms/${encodeURIComponent(credential.roomId)}?peek=1`, { credential });
+/** Tells the rival this player is gone, so nobody waits for their clock. Outlives the page. */
+export const leaveArenaRoom = (credential: ArenaCredential) => { void fetch(`/api/arena/rooms/${encodeURIComponent(credential.roomId)}/leave`, { method: "POST", keepalive: true, headers: { Authorization: `Bearer ${credential.token}` } }).catch(() => undefined); };
 export const loadRoomCatalog = (credential: ArenaCredential) => arenaRequest<ArenaCatalogResponse>(`/rooms/${encodeURIComponent(credential.roomId)}/catalog`, { credential });
 export const commandId = () => typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 export const createArenaRoom = (body: unknown) => arenaRequest<ArenaSessionResponse>("/rooms", { body });

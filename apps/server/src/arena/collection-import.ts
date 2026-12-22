@@ -1,10 +1,17 @@
 import type { ArenaCard, ArenaCollection, ArenaCollectionImportResponse, ArenaForm } from "@draft-royale/shared";
+import { createRateLimiter } from "../rate-limit.js";
 
 const DEFAULT_API_BASE_URL = "https://proxy.royaleapi.dev/v1";
 const DEFAULT_CACHE_TTL_MS = 5 * 60_000;
 const DEFAULT_STALE_MAX_MS = 24 * 60 * 60_000;
 const DEFAULT_REQUEST_TIMEOUT_MS = 12_000;
 const MAX_API_BODY_BYTES = 5 * 1024 * 1024;
+const DEFAULT_MAX_CACHED_PLAYERS = 2_000;
+const DEFAULT_UPSTREAM_PER_MINUTE = 300;
+const NOT_FOUND_TTL_MS = 2 * 60_000;
+const FAILURE_TTL_MS = 15_000;
+const RATE_LIMITED_TTL_MS = 10_000;
+const MAX_RATE_LIMITED_MS = 60_000;
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -21,6 +28,8 @@ export interface CollectionImportServiceOptions {
   cacheTtlMs?: number;
   staleMaxMs?: number;
   requestTimeoutMs?: number;
+  maxCachedPlayers?: number;
+  upstreamPerMinute?: number;
 }
 
 export interface CollectionImportService {
@@ -124,7 +133,18 @@ export const createCollectionImportService = (options: CollectionImportServiceOp
   const cacheTtlMs = Math.max(1_000, options.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS);
   const staleMaxMs = Math.max(cacheTtlMs, options.staleMaxMs ?? DEFAULT_STALE_MAX_MS);
   const requestTimeoutMs = Math.max(1_000, options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS);
+  const maxCachedPlayers = Math.max(1, options.maxCachedPlayers ?? DEFAULT_MAX_CACHED_PLAYERS);
+  const upstream = createRateLimiter({ maximum: options.upstreamPerMinute ?? DEFAULT_UPSTREAM_PER_MINUTE, windowMs: 60_000, now });
   const cache = new Map<string, { fetchedAt: number; collection: ArenaCollection; warnings: string[] }>();
+  // Remembers recent failures so a wrong tag, or an outage, is not asked about again on every click.
+  const failures = new Map<string, { until: number; error: CollectionImportError }>();
+  let rateLimitedUntil = 0;
+  const remember = <T>(map: Map<string, T>, tag: string, value: T) => {
+    map.delete(tag);
+    map.set(tag, value);
+    while (map.size > maxCachedPlayers) map.delete(map.keys().next().value as string);
+  };
+  const rateLimited = () => new CollectionImportError(503, "Clash Royale is rate limiting imports. Try again shortly.", "UPSTREAM_RATE_LIMITED");
   const inflight = new Map<string, Promise<ArenaCollectionImportResponse>>();
 
   const responseFor = (entry: { fetchedAt: number; collection: ArenaCollection; warnings: string[] }, cached: boolean, stale = false): ArenaCollectionImportResponse => ({
@@ -148,7 +168,11 @@ export const createCollectionImportService = (options: CollectionImportServiceOp
       if (!response.ok) {
         const detail = await parseUpstreamError(response);
         if (response.status === 404) throw new CollectionImportError(404, "No Clash Royale player was found for that tag.", "PLAYER_NOT_FOUND");
-        if (response.status === 429) throw new CollectionImportError(503, "Clash Royale is rate limiting imports. Try again shortly.", "UPSTREAM_RATE_LIMITED");
+        if (response.status === 429) {
+          const retrySeconds = Number(response.headers.get("retry-after"));
+          rateLimitedUntil = now() + (retrySeconds > 0 ? Math.min(MAX_RATE_LIMITED_MS, retrySeconds * 1_000) : RATE_LIMITED_TTL_MS);
+          throw rateLimited();
+        }
         if (response.status === 401 || response.status === 403) throw new CollectionImportError(503, "The server's Clash Royale API key is not authorized.", "API_AUTH_FAILED");
         throw new CollectionImportError(502, detail ? `Clash Royale import failed: ${detail}` : "Clash Royale could not load that player profile.", "UPSTREAM_ERROR");
       }
@@ -164,15 +188,21 @@ export const createCollectionImportService = (options: CollectionImportServiceOp
       const fetchedAt = now();
       const mapped = mapProfile(parsed, tag, options.catalog, fetchedAt);
       const entry = { fetchedAt, ...mapped };
-      cache.set(tag, entry);
+      remember(cache, tag, entry);
+      failures.delete(tag);
       return responseFor(entry, false);
     } catch (error) {
-      if (error instanceof CollectionImportError) throw error;
+      if (error instanceof CollectionImportError) {
+        if (error.code !== "UPSTREAM_RATE_LIMITED") remember(failures, tag, { until: now() + (error.code === "PLAYER_NOT_FOUND" ? NOT_FOUND_TTL_MS : FAILURE_TTL_MS), error });
+        throw error;
+      }
       const previous = cache.get(tag);
       if (previous && now() - previous.fetchedAt <= staleMaxMs) return responseFor(previous, true, true);
-      throw new CollectionImportError(502, error instanceof Error && error.name === "AbortError"
+      const unavailable = new CollectionImportError(502, error instanceof Error && error.name === "AbortError"
         ? "Clash Royale took too long to respond. Your saved collection was not changed."
         : "Clash Royale could not be reached. Your saved collection was not changed.", "UPSTREAM_UNAVAILABLE");
+      remember(failures, tag, { until: now() + FAILURE_TTL_MS, error: unavailable });
+      throw unavailable;
     } finally {
       clearTimeout(timeout);
     }
@@ -185,6 +215,11 @@ export const createCollectionImportService = (options: CollectionImportServiceOp
       if (current && now() - current.fetchedAt <= cacheTtlMs) return Promise.resolve(responseFor(current, true));
       const pending = inflight.get(tag);
       if (pending) return pending;
+      const failed = failures.get(tag);
+      if (failed && failed.until > now()) return Promise.reject(failed.error);
+      if (apiToken && (rateLimitedUntil > now() || upstream.hit("api") > 0)) {
+        return current && now() - current.fetchedAt <= staleMaxMs ? Promise.resolve(responseFor(current, true, true)) : Promise.reject(rateLimited());
+      }
       const next = fetchPlayer(tag).finally(() => inflight.delete(tag));
       inflight.set(tag, next);
       return next;

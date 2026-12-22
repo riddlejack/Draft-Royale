@@ -8,6 +8,17 @@ export type ArenaRoundKind = "evolution" | "hero_champion" | "base";
 export const ARENA_MEGA_MIN_POOL_SIZE = 16;
 export const ARENA_MEGA_MAX_POOL_SIZE = 36;
 export const ARENA_MIRROR_CARD_KEY = "mirror";
+/** One extra rule on top of a board. Blind is a twist to a player, and a setting of its own here. */
+export type ArenaTwist = "sabotage" | "steal" | "ban";
+export type ArenaTwistChoice = "blind" | ArenaTwist;
+/** The twists a board can take. Classic hands the rival a card every round, so it has none. */
+export const arenaTwistsFor = (mode: ArenaMode): ArenaTwistChoice[] => mode === "classic" ? [] : ["blind", "sabotage", "steal", "ban"];
+/** Bans each player holds in a Ban draft, to use whenever they like. */
+export const ARENA_BANS_PER_PLAYER = 3;
+/** Sixteen picks, six bans, and enough left over that the last pick is still a choice. */
+export const ARENA_BAN_MIN_POOL_SIZE = 24;
+/** One clock for all eight blind picks. */
+export const ARENA_BLIND_SECONDS = 120;
 /** New non-Chaos Mirror drafts include Mirror, then accept seven shared picks. */
 export const ARENA_MIRROR_PICK_COUNT = 7;
 
@@ -46,6 +57,12 @@ export interface ArenaSettings {
   groupedSpecialRounds?: boolean;
   /** Shared public draft: alternating picks create one identical deck for both seats. */
   mirrorMode?: boolean;
+  /** Triple only: cards in each offer, 3 unless stated. Four is Quad. */
+  offerSize?: 3 | 4;
+  /** Nothing the rival does shows before both decks are full. On Mega each seat also picks from its own copy of the board. */
+  blind?: boolean;
+  /** Only kept when it fits the mode; Mirror drafts and blind drafts have none. */
+  twist?: ArenaTwist;
   battleMode: string;
   minElixir?: number;
   maxElixir?: number;
@@ -84,14 +101,25 @@ export interface ArenaEntry {
   received?: boolean;
   /** Server-included deck card; it has no corresponding pick event. */
   preset?: boolean;
+  /** Steal drafts: taken from the rival's deck. It cannot be taken back. */
+  stolen?: boolean;
 }
+/**
+ * Triple Steal shows both decks, so the board also lists the rival's deck: cells with `selectedBy` set and no `offeredTo`,
+ * `position` counting along that deck. Everywhere else a taken cell is a card on the shared board.
+ */
 export interface ArenaCell {
   cardKey: string;
   position: number;
   /** Present for private-mode offers so simultaneous lanes can be rendered separately. */
   offeredTo?: ArenaSeat;
+  /** Who picked it. In Sabotage the card went to the other player's deck. */
   selectedBy: ArenaSeat | null;
   selectedForm?: ArenaForm;
+  /** Ban drafts: the player who removed this card. */
+  bannedBy?: ArenaSeat;
+  /** Ban drafts: the viewer may ban this card at this moment. */
+  bannable?: true;
   /** Public art form for a locked grouped offer; does not grant pick rights. */
   displayForm?: ArenaForm;
   legalForms: ArenaForm[];
@@ -111,15 +139,32 @@ export interface ArenaPickEvent {
   position: number;
   at: number;
   automatic: boolean;
+  /** A card this pick put in the rival's deck: the other half of a Classic pair, or a Triple thief's trade. */
   received?: { seat: ArenaSeat; cardKey: string; form: ArenaForm };
+  /** Steal drafts: the card came out of the rival's deck. */
+  stolen?: boolean;
+}
+export interface ArenaBanEvent {
+  seat: ArenaSeat;
+  cardKey: string;
+  at: number;
+  revision: number;
 }
 export interface ArenaParticipant {
   seat: ArenaSeat;
   name: string;
+  /** The player tag this seat drafts as, when they gave one. */
+  tag?: string;
   ready: boolean;
   loaded: boolean;
   connected: boolean;
   bot: boolean;
+  /** Chose to leave. Their picks are made for them at once until they come back. */
+  left?: boolean;
+  /** Steal drafts only: whether this player's one steal is still to come. */
+  canSteal?: boolean;
+  /** Ban drafts only: bans this player can still use. */
+  bansLeft?: number;
   deck: ArenaEntry[];
   deckCount: number;
   collectionSource: ArenaCollection["source"];
@@ -145,6 +190,12 @@ export interface ArenaView {
   events: ArenaPickEvent[];
   /** Mega only: the player who opens this round; null until loading completes. */
   megaStarter?: ArenaSeat | null;
+  /** Mega only: who takes each remaining turn, the current one first. */
+  nextSeats?: ArenaSeat[];
+  /** Ban drafts: every ban so far, newest last. */
+  bans?: ArenaBanEvent[];
+  /** Id of this finished draft. A rematch gets another one, so a shared result never changes. */
+  resultId?: string;
   roundSchedule?: ArenaRoundKind[];
   currentRound?: ArenaRoundMetadata;
   /** Null when the deck contains a card whose deployment cost is variable. */
@@ -170,6 +221,32 @@ export interface ArenaCatalogResponse {
 export const DEFAULT_ARENA_SETTINGS: ArenaSettings = {
   mode: "mega", poolSize: 36, pickSeconds: 15,
   timerMode: "per_pick", specialForms: true, groupedSpecialRounds: false, mirrorMode: false, battleMode: "Friendly 1v1",
+};
+
+/** The friendly battle a draft is for, without the word every one of them shares. */
+export const battleLabel = (battleMode: string): string => battleMode.replace(/^friendly\s+/i, "").trim() || "1v1";
+/** A finished draft as anyone with its link sees it. */
+export interface ArenaResult { id: string; settings: Pick<ArenaSettings, "mode" | "offerSize" | "mirrorMode" | "blind" | "twist" | "battleMode">; players: { name: string; cards: { cardKey: string; form: ArenaForm }[] }[] }
+
+/**
+ * Which board and twist a draft really has, from settings of any age: Quad was once stored as a twist,
+ * and a rule that does not fit the board is dropped. Mirror shares one deck, so it takes no twist.
+ */
+export const arenaVariant = (settings: { mode: ArenaMode; mirrorMode?: boolean; blind?: boolean; twist?: string; offerSize?: number }): Pick<ArenaSettings, "offerSize" | "blind" | "twist"> => {
+  const fits = (twist: ArenaTwistChoice) => !settings.mirrorMode && arenaTwistsFor(settings.mode).includes(twist);
+  const twist = (["sabotage", "steal", "ban"] as const).find((key) => key === settings.twist && fits(key));
+  return {
+    ...(settings.mode === "triple" && (settings.offerSize === 4 || settings.twist === "quad") ? { offerSize: 4 as const } : {}),
+    ...(twist ? { twist } : settings.blind === true && fits("blind") ? { blind: true } : {}),
+  };
+};
+
+/** "Quad", "Blind Mega", "Steal Triple". */
+export const arenaDraftName = (settings: Parameters<typeof arenaVariant>[0]): string => {
+  const { offerSize, blind, twist } = arenaVariant(settings);
+  const board = offerSize === 4 ? "Quad" : { mega: "Mega", triple: "Triple", classic: "Classic" }[settings.mode];
+  const extra = blind ? "Blind" : twist && { sabotage: "Sabotage", steal: "Steal", ban: "Ban" }[twist];
+  return extra ? `${extra} ${board}` : board;
 };
 
 /** Chaos Mirror keeps eight normal picks because the Mirror card is unavailable there. */
@@ -247,3 +324,28 @@ export const effectiveMegaPoolSize = (settings: Pick<ArenaSettings, "poolSize">,
   const available = Number.isFinite(eligibleCount) ? Math.max(0, Math.floor(eligibleCount)) : 0;
   return Math.min(ARENA_MEGA_MAX_POOL_SIZE, settings.poolSize, available);
 };
+
+export const isChampionCard = (card: Pick<ArenaCard, "forms"> | undefined): boolean => card?.forms.some((form) => form.key === "champion") === true;
+/** An evolved Champion sits in the Wild slot and merges the other two special slots into one. */
+export const specialSlotsFor = (card: Pick<ArenaCard, "forms"> | undefined, form: ArenaForm): number =>
+  form === "base" ? 0 : form === "evolution" && isChampionCard(card) ? 2 : 1;
+
+/**
+ * Places a deck the way the game does: evolution, hero or champion, wild, then the other five.
+ * Plain cards keep the special slots free for as long as they can.
+ */
+export function deckSlots<T extends { form: ArenaForm }>(deck: readonly T[], isEvolvedChampion: (entry: T) => boolean = () => false): (T | null)[] {
+  const slots: (T | null)[] = Array.from({ length: 8 }, () => null);
+  const base: T[] = [];
+  const evolvedChampion = deck.find((entry) => entry.form === "evolution" && isEvolvedChampion(entry));
+  if (evolvedChampion) slots[2] = evolvedChampion;
+  const evoHomes = evolvedChampion ? [1] : [0, 2]; const heroHomes = evolvedChampion ? [1] : [1, 2];
+  for (const entry of deck) {
+    if (entry === evolvedChampion) continue;
+    const homes = entry.form === "evolution" ? evoHomes : entry.form === "base" ? [] : heroHomes;
+    const slot = homes.find((index) => !slots[index]);
+    if (slot === undefined) base.push(entry); else slots[slot] = entry;
+  }
+  for (const slot of [3, 4, 5, 6, 7, 2, 1, 0]) if (!slots[slot] && base.length) slots[slot] = base.shift() ?? null;
+  return slots;
+}

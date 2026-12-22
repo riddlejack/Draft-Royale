@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import request from "supertest";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SocialService } from "../social/service.js";
 import { createTrackerRouter } from "./router.js";
 import { createTrackerService, normalizeApiBattle, parseHistoricalImport, type TrackerRegisteredPlayer, type TrackerService } from "./service.js";
@@ -80,6 +80,7 @@ describe("tag-centric collection and migration", () => {
     const newTag = initialPlayers[2]!.tag;
     players = [{ ...players[0]!, tag: newTag }, players[1]!];
     logs[newTag] = [];
+    service.refreshPlayers();
     expect(summary(service, "a", ["a"], { playerTag: oldTag }).sample.games).toBe(1);
     expect(summary(service, "a", ["a"], { playerTag: newTag }).sample.games).toBe(0);
     expect(summary(service, "a", ["a"]).filterOptions.players.map((player) => player.tag)).toEqual(expect.arrayContaining([oldTag, newTag]));
@@ -89,9 +90,106 @@ describe("tag-centric collection and migration", () => {
     expect(calls).toEqual([newTag]);
 
     players = players.filter((player) => player.profileId !== "a");
+    service.playerChanged("a", null);
     expect(summary(service, "a", ["a"], { playerTag: newTag }).filterOptions.players.find((player) => player.tag === newTag)?.activeProfileIds).toEqual([]);
     await expect(service.requestSync("a", new Set(["a"]), newTag)).rejects.toMatchObject({ status: 409, code: "TRACKING_INACTIVE" });
     expect(calls).toEqual([newTag]);
+  });
+
+  it("collects a newly saved tag at once, then keeps polling it even though nobody was tracked at startup", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-09-08T20:40:00Z") });
+    try {
+      const player = initialPlayers[0]!;
+      const calls: string[] = [];
+      const service = createTrackerService({
+        databasePath: ":memory:", getPlayers: () => [], apiToken: "test-token", jitterRatio: 0, quickPollMs: 60_000,
+        fetchImpl: (async (input) => {
+          if (String(input).endsWith("/battlelog")) calls.push(String(input));
+          return new Response(JSON.stringify([battle([participant(player, 2)], [participant(initialPlayers[1]!, 1)])]), { status: 200 });
+        }) as typeof fetch,
+      });
+      services.push(service);
+      await vi.advanceTimersByTimeAsync(60 * 60_000);
+      expect(calls).toHaveLength(0);
+      service.playerChanged(player.profileId, player);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(calls).toHaveLength(1);
+      expect(summary(service, "a", ["a"]).sample).toMatchObject({ games: 1, wins: 1 });
+      service.playerChanged(player.profileId, { ...player, displayName: "Alpha renamed" });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(calls).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(calls).toHaveLength(2);
+      expect(service.getStatus().players[0]?.displayName).toBe("Alpha renamed");
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("never schedules polls when automatic polling is off but still collects a saved tag", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-09-08T20:40:00Z") });
+    try {
+      const calls: string[] = [];
+      const service = createTrackerService({
+        databasePath: ":memory:", getPlayers: () => initialPlayers, apiToken: "test-token", autoStart: false,
+        fetchImpl: (async (input) => { if (String(input).endsWith("/battlelog")) calls.push(String(input)); return new Response("[]", { status: 200 }); }) as typeof fetch,
+      });
+      services.push(service);
+      service.playerChanged("e", { profileId: "e", displayName: "Echo", tag: "#PPP2" });
+      await vi.advanceTimersByTimeAsync(2 * 60 * 60_000);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toContain("PPP2");
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("runs at most three polls at once, lets a waiting player jump the queue, and asks once per tag", async () => {
+    const alphabet = "0289PYLQGRJCUV";
+    const players = Array.from({ length: 12 }, (_, index) => ({ profileId: `p${index}`, displayName: `Player ${index}`, tag: `#PP${alphabet[index]}` }));
+    let running = 0; let most = 0;
+    const order: string[] = [];
+    const waiting: Array<() => void> = [];
+    const service = createTrackerService({
+      databasePath: ":memory:", getPlayers: () => players, apiToken: "test-token", autoStart: false,
+      fetchImpl: (async (input) => {
+        if (!String(input).endsWith("/battlelog")) return new Response("{}", { status: 404 });
+        order.push(decodeURIComponent(String(input).split("/").at(-2)!));
+        running += 1; most = Math.max(most, running);
+        await new Promise<void>((resolve) => waiting.push(resolve));
+        running -= 1;
+        return new Response("[]", { status: 200 });
+      }) as typeof fetch,
+    });
+    services.push(service);
+    const everyone = service.syncNow();
+    const last = order.length === 3 ? players.map((player) => player.tag).sort().at(-1)! : "";
+    const mine = service.syncNow([last]);
+    let settled = false;
+    const both = Promise.all([everyone, mine]).then(() => { settled = true; });
+    while (!settled) { waiting.shift()?.(); await new Promise((resolve) => setImmediate(resolve)); }
+    await both;
+    expect(most).toBe(3);
+    expect(order).toHaveLength(12);
+    expect(order[3]).toBe(last);
+  });
+
+  it("does not store an idle player's unchanged battle log again", async () => {
+    let time = Date.parse("2026-09-08T20:40:00Z");
+    const directory = mkdtempSync(path.join(tmpdir(), "draft-tracker-idle-")); temporaryDirectories.push(directory);
+    const databasePath = path.join(directory, "arena.sqlite");
+    const logs = [battle([participant(initialPlayers[0]!, 2)], [participant(initialPlayers[1]!, 1)])];
+    const service = createTrackerService({
+      databasePath, getPlayers: () => initialPlayers.slice(0, 1), apiToken: "test-token", autoStart: false, now: () => time,
+      fetchImpl: (async (input) => new Response(JSON.stringify(String(input).endsWith("/battlelog") ? logs : {}), { status: 200 })) as typeof fetch,
+    });
+    services.push(service);
+    await service.syncNow(); time += 60_000;
+    await service.syncNow(); time += 60_000;
+    const inspection = new DatabaseSync(databasePath, { readOnly: true });
+    expect(inspection.prepare("SELECT count(*) AS n FROM tracker_raw_responses").get()).toMatchObject({ n: 1 });
+    logs.unshift(battle([participant(initialPlayers[0]!, 0)], [participant(initialPlayers[1]!, 1)], "20260908T204100.000Z"));
+    await service.syncNow();
+    expect(inspection.prepare("SELECT count(*) AS n FROM tracker_raw_responses").get()).toMatchObject({ n: 2 });
+    inspection.close();
+    expect(service.getStatus().players[0]).toMatchObject({ battlesSeen: 2, consecutiveFailures: 0 });
+    expect(summary(service, "a", ["a"]).sample.games).toBe(2);
   });
 
   it("migrates preexisting participant profile IDs to tag identity without losing history", () => {
@@ -432,6 +530,30 @@ describe("builder statistics ownership", () => {
 });
 
 describe("tracker HTTP privacy", () => {
+  it("shows a viewer only the tracked players they can see, in every response that carries tracker status", async () => {
+    const strangerOnSameTag = { profileId: "z", displayName: "Hidden name", tag: initialPlayers[0]!.tag };
+    const service = serviceWithLogs({ players: () => [...initialPlayers, strangerOnSameTag], logs: {} });
+    await service.syncNow();
+    const friends: Record<string, string[]> = { a: ["b"], newcomer: [] };
+    const social = {
+      authenticate: (token: string) => ({ profile: { id: token } }),
+      getState: (auth: { profile: { id: string } }) => ({ friends: friends[auth.profile.id]!.map((id) => ({ id })) }),
+    } as unknown as SocialService;
+    const app = express().use(express.json()).use(createTrackerRouter(service, social));
+    const as = (id: string) => ({ Authorization: `Bearer ${id}` });
+    const status = (await request(app).get("/api/tracker/status").set(as("a")).expect(200)).body.status;
+    expect(status.players.map((player: { tag: string }) => player.tag).sort()).toEqual([initialPlayers[0]!.tag, initialPlayers[1]!.tag].sort());
+    expect(status.players.every((player: { subscriberCount: number }) => player.subscriberCount === 1)).toBe(true);
+    expect(status.requestBudget.trackedTags).toBe(2);
+    const anonymous = (await request(app).get("/api/tracker/status").set(as("newcomer")).expect(200)).body.status;
+    expect(anonymous).toMatchObject({ players: [], lastPollAt: null, lastSuccessfulPollAt: null, nextPollAt: null });
+    for (const text of [
+      JSON.stringify(status),
+      (await request(app).get("/api/tracker/summary").set(as("a")).expect(200)).text,
+      (await request(app).get("/api/tracker/summary").set(as("newcomer")).expect(200)).text,
+    ]) expect(text).not.toMatch(/Charlie|Delta|Hidden name|L8Q9P|Q9V2C/);
+  });
+
   it("rejects unauthenticated summary access before reading tracker data", async () => {
     const tracker = createTrackerService({ databasePath: ":memory:", getPlayers: () => initialPlayers, autoStart: false }); services.push(tracker);
     const social = { authenticate: () => { throw new Error("authenticate should not be called without a bearer token"); } } as unknown as SocialService;

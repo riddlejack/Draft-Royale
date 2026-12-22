@@ -14,6 +14,8 @@ For the RoyaleAPI proxy, create the key following <https://docs.royaleapi.com/pr
 
 Without a token, authenticated users get a truthful `missing_token` status, saved/imported history, and a working manual tally. The backend polls each distinct tag at adaptive bounded quick/idle intervals, de-duplicates the same battle across player perspectives, uses per-tag jitter and Retry-After/error backoff, times out stalled requests, bounds raw-response and attempt retention, and cancels active requests when it closes. Non-overlapping rolling windows are reported as possible gaps; they are not treated as proof that no games occurred.
 
+Saving a tag collects its games immediately, and at most three polls run at once with waiting players ahead of scheduled ones. `DRAFT_ROYALE_TRACKER_POLLING=off` stops scheduled polling for local work; a saved tag or a requested sync still fetches. `/api/tracker/status` and `/summary` only describe players the viewer can see. Account changes reach the tracker through `playerChanged`; code that edits accounts another way must call `refreshPlayers()`.
+
 ## Full battle detail, deck log, and counter audit
 
 - Every API battle keeps its raw record in `tracker_battle_raw` (icon URLs removed, roughly 4 KB each), and `tracker_battles` / `tracker_participants` carry `deckSelection`, arena, league, trophies, tower hit points, clan, card levels and tower troops. Rows recorded before this (`detail_version = 0`) are upgraded in place the next time the API reports the same battle, so the first poll after an upgrade recovers whatever is still in each tag's rolling window.

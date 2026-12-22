@@ -5,6 +5,7 @@ export default [
   {
     ignores: [
       "**/dist/**",
+      "**/dist-server/**",
       "**/coverage/**",
       "**/node_modules/**",
       "data/**",

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import express from "express";
 import { CollectionImportError, type CollectionImportService } from "../arena/collection-import.js";
+import { createRateLimiter, ipKey, rateLimitBy } from "../rate-limit.js";
 import type { SocialService } from "../social/service.js";
 import { AccountError, type AccountService } from "./service.js";
 
@@ -19,38 +20,37 @@ const secureRequest = (request: express.Request) => request.secure || request.he
 
 export function createAccountRouter(accounts: AccountService, social: SocialService, collectionImport: CollectionImportService): express.Router {
   const router = express.Router();
-  const attempts = new Map<string, { resetsAt: number; count: number }>();
   router.use("/api/accounts", (request, response, next) => {
     response.setHeader("Cache-Control", "no-store");
     next();
   });
-  const rateLimit = (scope: string, maximum: number, windowMs: number, keyBy: "ip" | "username" | "bearer" = "ip"): express.RequestHandler => (request, response, next) => {
-    const timestamp = Date.now();
-    if (attempts.size > 5_000) for (const [key, bucket] of attempts) if (bucket.resetsAt <= timestamp) attempts.delete(key);
-    const input = request.body && typeof request.body === "object" && !Array.isArray(request.body) ? request.body as Record<string, unknown> : {};
-    const suffix = keyBy === "username" && typeof input.username === "string"
-      ? input.username.trim().toLowerCase().slice(0, 64)
-      : keyBy === "bearer" ? createHash("sha256").update(bearer(request.header("authorization"))).digest("hex").slice(0, 24) : "";
-    const key = `${scope}:${request.ip ?? "local"}:${suffix}`;
-    let bucket = attempts.get(key);
-    if (!bucket || bucket.resetsAt <= timestamp) {
-      bucket = { count: 0, resetsAt: timestamp + windowMs };
-      attempts.set(key, bucket);
-    }
-    bucket.count += 1;
-    if (bucket.count > maximum) {
-      response.setHeader("Retry-After", String(Math.max(1, Math.ceil((bucket.resetsAt - timestamp) / 1_000))));
-      response.status(429).json({ error: "Too many attempts. Try again later.", code: "RATE_LIMITED" });
-      return;
-    }
-    next();
+  const bearerKey = (request: express.Request) => createHash("sha256").update(bearer(request.header("authorization"))).digest("hex").slice(0, 24);
+  const rateLimit = (maximum: number, windowMs: number, suffixOf: (request: express.Request) => string = () => ""): express.RequestHandler =>
+    rateLimitBy(createRateLimiter({ maximum, windowMs }), (request) => [`${ipKey(request.ip)}:${suffixOf(request)}`], "Too many attempts. Try again later.");
+  const usernameOf = (request: express.Request) => {
+    const username = request.body && typeof request.body === "object" && !Array.isArray(request.body) ? (request.body as Record<string, unknown>).username : undefined;
+    return typeof username === "string" ? username.trim().toLowerCase().slice(0, 64) : "";
   };
-  const tunnelBudget = rateLimit("account-global", 300, 10 * 60_000);
-  const credentialBudget = rateLimit("account-credential", 12, 10 * 60_000, "username");
-  const registrationBudget = rateLimit("account-registration", 60, 60 * 60_000);
-  const providerBudget = rateLimit("account-provider", 120, 10 * 60_000);
-  const mutationBudget = rateLimit("account-authenticated", 600, 10 * 60_000, "bearer");
-  const reauthenticationBudget = rateLimit("account-reauthentication", 12, 10 * 60_000, "bearer");
+  const tunnelBudget = rateLimit(300, 10 * 60_000);
+  const credentialBudget = rateLimit(12, 10 * 60_000, usernameOf);
+  const registrationBudget = rateLimit(60, 60 * 60_000);
+  const providerBudget = rateLimit(120, 10 * 60_000);
+  const mutationBudget = rateLimit(600, 10 * 60_000, bearerKey);
+  const reauthenticationBudget = rateLimit(12, 10 * 60_000, bearerKey);
+  // Saving a tag or importing cards calls the Clash Royale API, so one connection cannot spend everyone's share of it.
+  const importMessage = "Too many tag changes. Try again in a few minutes.";
+  const upstreamBudget: express.RequestHandler[] = [
+    rateLimitBy(createRateLimiter({ maximum: 12, windowMs: 10 * 60_000 }), (request) => [bearerKey(request)], importMessage),
+    rateLimitBy(createRateLimiter({ maximum: 40, windowMs: 10 * 60_000 }), (request) => [ipKey(request.ip)], importMessage),
+  ];
+  // Only accounts that are really created count, so a mistyped password or a returning Google player costs nothing.
+  const created = createRateLimiter({ maximum: 20, windowMs: 60 * 60_000 });
+  const admitFrom = (request: express.Request, response: express.Response) => () => {
+    const waitMs = created.hit(ipKey(request.ip));
+    if (!waitMs) return;
+    response.setHeader("Retry-After", String(Math.ceil(waitMs / 1_000)));
+    throw new AccountError(429, "Too many new accounts from this connection. Try again later.", "RATE_LIMITED");
+  };
 
   const auth = (request: express.Request) => {
     const token = bearer(request.header("authorization"));
@@ -77,7 +77,7 @@ export function createAccountRouter(accounts: AccountService, social: SocialServ
       if (typeof state !== "string" || !cookie || cookie !== state) throw new AccountError(400, "Google sign-in could not confirm this browser. Try again.", "GOOGLE_STATE_MISMATCH");
       const action = request.body && typeof request.body === "object" ? (request.body as Record<string, unknown>).action : undefined;
       const profileId = action === "link" ? auth(request).profile.id : undefined;
-      const result = await accounts.googleLogin(request.body, profileId);
+      const result = await accounts.googleLogin(request.body, profileId, admitFrom(request, response));
       response.clearCookie(googleStateCookie, { httpOnly: true, sameSite: "lax", secure: secureRequest(request), path: "/api/accounts/google" });
       response.status(profileId ? 200 : 201).json(result);
     } catch (error) {
@@ -85,13 +85,13 @@ export function createAccountRouter(accounts: AccountService, social: SocialServ
       next(error);
     }
   });
-  router.post("/api/accounts/login", tunnelBudget, credentialBudget, (request, response) => response.json(accounts.login(request.body)));
-  router.post("/api/accounts/register", tunnelBudget, registrationBudget, (request, response) => response.status(201).json(accounts.register(request.body)));
-  router.post("/api/accounts/recover", tunnelBudget, credentialBudget, (request, response) => response.json(accounts.recover(request.body)));
-  router.post("/api/accounts/recovery/rotate", mutationBudget, reauthenticationBudget, (request, response) => {
+  router.post("/api/accounts/login", tunnelBudget, credentialBudget, asyncRoute(async (request, response) => { response.json(await accounts.login(request.body)); }));
+  router.post("/api/accounts/register", tunnelBudget, registrationBudget, asyncRoute(async (request, response) => { response.status(201).json(await accounts.register(request.body, admitFrom(request, response))); }));
+  router.post("/api/accounts/recover", tunnelBudget, credentialBudget, asyncRoute(async (request, response) => { response.json(await accounts.recover(request.body)); }));
+  router.post("/api/accounts/recovery/rotate", mutationBudget, reauthenticationBudget, asyncRoute(async (request, response) => {
     const user = auth(request);
-    response.json(accounts.rotateRecovery(user.profile.id, request.body));
-  });
+    response.json(await accounts.rotateRecovery(user.profile.id, request.body));
+  }));
   router.get("/api/accounts/session", (request, response) => {
     const user = auth(request);
     response.json(accounts.sessionFor(user.profile.id));
@@ -100,7 +100,7 @@ export function createAccountRouter(accounts: AccountService, social: SocialServ
     const result = accounts.logout(bearer(request.header("authorization")));
     response.json({ ok: true, ...result });
   });
-  router.patch("/api/accounts/profile", mutationBudget, asyncRoute(async (request, response) => {
+  router.patch("/api/accounts/profile", mutationBudget, ...upstreamBudget, asyncRoute(async (request, response) => {
     const user = auth(request);
     const body = request.body && typeof request.body === "object" ? request.body as Record<string, unknown> : {};
     let account = accounts.updateTag(user.profile.id, body.tag);
@@ -121,7 +121,7 @@ export function createAccountRouter(accounts: AccountService, social: SocialServ
     const body = request.body && typeof request.body === "object" ? request.body as Record<string, unknown> : {};
     response.json({ collection: accounts.saveCollection(user.profile.id, body.collection) });
   });
-  router.post("/api/accounts/collection/import", mutationBudget, async (request, response, next) => {
+  router.post("/api/accounts/collection/import", mutationBudget, ...upstreamBudget, async (request, response, next) => {
     try {
       const user = auth(request);
       if (!user.account.tag) throw new AccountError(409, "Add a Clash Royale tag before importing a collection.", "PLAYER_TAG_REQUIRED");

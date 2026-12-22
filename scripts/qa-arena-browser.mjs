@@ -1351,7 +1351,7 @@ async function runPractice(browser) {
 function assertPhoneClean(phone) {
   const unmet = phone.collector.expectedResponses.filter((item) => item.remaining > 0);
   if (unmet.length) phone.collector.issues.push(`${phone.label} did not observe expected HTTP responses: ${JSON.stringify(unmet)}`);
-  const fontResponse = phone.collector.assetResponses.find((item) => item.pathname === "/assets/royale/ui/supercell-magic.woff2" && item.status < 400);
+  const fontResponse = phone.collector.assetResponses.find((item) => item.pathname === "/assets/royale/ui/supercell-latin.woff2" && item.status < 400);
   if (!fontResponse) phone.collector.issues.push(`${phone.label} did not fetch the local Supercell font successfully`);
   const webpCards = phone.collector.assetResponses.filter((item) => item.pathname.startsWith("/assets/royale/cards/") && item.pathname.endsWith(".webp") && item.status < 400);
   if (webpCards.length === 0) phone.collector.issues.push(`${phone.label} did not fetch any WebP card artwork`);

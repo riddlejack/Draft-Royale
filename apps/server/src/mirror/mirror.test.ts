@@ -220,4 +220,36 @@ describe("Mirror room HTTP contract", () => {
     expect(nextRoom.body.room.deck).not.toEqual(polled.body.room.deck);
     await request(app).get(`/api/mirror/rooms/${created.body.room.id}`).expect(401);
   });
+
+  it("tells an invited player whether the room still has a place", async () => {
+    const app = express().use(express.json()).use(createMirrorRoomRouter(service()));
+    const { code } = (await request(app).post("/api/mirror/rooms").send({ name: "Host" }).expect(201)).body.room;
+    expect((await request(app).get(`/api/mirror/invite/${code}`).expect(200)).body).toEqual({ hostName: "Host", full: false });
+    await request(app).post("/api/mirror/join").send({ code, name: "Guest" }).expect(201);
+    expect((await request(app).get(`/api/mirror/invite/${code}`).expect(200)).body.full).toBe(true);
+    expect((await request(app).post("/api/mirror/join").send({ code, name: "Third" }).expect(409)).body.error).toBe("This room is full.");
+    await request(app).get("/api/mirror/invite/NOTHERE1").expect(404);
+  });
+
+  it("limits how many rooms one connection can open without blocking the rooms it has", async () => {
+    const app = express().use(express.json()).use(createMirrorRoomRouter(service()));
+    const first = await request(app).post("/api/mirror/rooms").send({ name: "Host" }).expect(201);
+    for (let index = 1; index < 20; index += 1) await request(app).post("/api/mirror/rooms").send({ name: "Host" }).expect(201);
+    expect((await request(app).post("/api/mirror/rooms").send({ name: "Host" }).expect(429)).body.code).toBe("RATE_LIMITED");
+    await request(app).get(`/api/mirror/rooms/${first.body.room.id}`).set("Authorization", `Bearer ${first.body.credential.token}`).expect(200);
+  });
+
+  it("keeps a bounded history and command log however long a host cycles decks", () => {
+    const databasePath = createDatabase();
+    const mirror = service(databasePath);
+    const host = mirror.create({ name: "Host" });
+    let room = host.room;
+    for (let index = 0; index < 320; index += 1) room = mirror.command(room.id, host.credential.token, next(room, `next-${index}`));
+    expect(room).toMatchObject({ historyCount: 300, historyIndex: 299, canGoPrevious: true, canGoForward: false });
+    const replay = mirror.command(room.id, host.credential.token, { ...next(room, "next-319"), expectedRevision: room.revision - 1 });
+    expect(replay.revision).toBe(room.revision);
+    const db = new DatabaseSync(databasePath);
+    expect(db.prepare("SELECT count(*) AS n FROM mirror_commands").get()).toMatchObject({ n: 50 });
+    db.close();
+  });
 });

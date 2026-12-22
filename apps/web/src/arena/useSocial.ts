@@ -1,3 +1,4 @@
+import { navigate } from "../site/router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ArenaCollection, ArenaSessionResponse, ArenaSettings, SocialCredential, SocialFriendLink, SocialState } from "@draft-royale/shared";
 import { deviceHasAccount } from "./accounts/accountClient";
@@ -238,7 +239,7 @@ export function useSocial(displayName: string): SocialController {
   const startNewProfile = useCallback(async () => {
     if (pendingRef.current.size > 0) return;
     // Replacing the stored identity would sign an account out, so an account device signs in again instead.
-    if (deviceHasAccount()) { window.dispatchEvent(new Event("draft-royale:sign-in")); return; }
+    if (deviceHasAccount()) { navigate("/me#sign-in"); return; }
     setPending("new-profile", true);
     try {
       clearSocialIdentity();

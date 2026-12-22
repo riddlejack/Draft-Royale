@@ -1,0 +1,10 @@
+.arena-card-face { position: relative; display: block; width: 100%; aspect-ratio: 5 / 6; container-type: inline-size; }
+.arena-card-art { display: block; width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 2px 2px #0009); }
+.arena-card-face.is-muted .arena-card-art { filter: grayscale(.9) brightness(.5); }
+.arena-card-face.is-selected .arena-card-art { filter: brightness(.55); }
+.arena-elixir { position: absolute; bottom: -3%; left: 50%; translate: -50% 0; width: clamp(15px, 36%, 38px); aspect-ratio: 155 / 165; display: grid; place-items: center; padding-top: 5%; background: url(/assets/placeholder-card.svg) center / contain no-repeat; }
+.arena-elixir-value { color: #fff; font: 400 max(11px, 20cqw)/1 'Supercell', sans-serif; text-shadow: 0 1px 0 #32113f, 0 0 3px #32113f; }
+.arena-form-marks { position: absolute; top: 7%; right: 9%; display: grid; gap: 2px; }
+.arena-form-mark { display: grid; place-items: center; width: clamp(17px, 27cqw, 28px); aspect-ratio: 1; border-radius: 50%; background: #0a1422e6; box-shadow: 0 1px 3px #000a; }
+.arena-form-mark svg { width: 74%; } .arena-form-mark.is-blocked { opacity: .45; } .arena-form-mark.is-blocked svg { filter: grayscale(1); }
+.form-icon { width: 14px; aspect-ratio: 1; flex: none; } .form-icon.is-evolution { fill: #d08bff; } .form-icon.is-hero, .form-icon.is-champion { fill: #ffd257; }

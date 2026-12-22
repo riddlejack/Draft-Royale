@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ArenaCard, DeckDefinition } from "@draft-royale/shared";
-import { clashDeckLink, deckCollectionIssues, deckElixirLabel, deckShareUrl, orderedDeckKeys, parseDeckImport, readSavedDecks, sharedDeckFromLocation } from "./deckUtils";
+import { clashDeckLink, orderedDeckKeys, parseDeckImport, readSavedDecks, sharedDeckFromLocation, sharedPairFromLocation } from "./deckUtils";
 
 const cards: ArenaCard[] = Array.from({ length: 8 }, (_, index) => ({
   key: `card-${index}`,
@@ -37,32 +37,12 @@ describe("deck workshop utilities", () => {
     expect(parseDeckImport(`https://royaleapi.com/decks/stats/${deck.cards.join(",")}`, cards)).toEqual(deck.cards);
   });
 
-  it("blocks cards and special forms missing from an imported collection", () => {
-    expect(deckCollectionIssues(deck, cards, {
-      cards: deck.cards.filter((key) => key !== "card-0"),
-      forms: { "card-3": ["evolution"], "card-5": [], "card-7": ["evolution"] },
-      source: "api",
-      profile: { tag: "#P0Y", name: "Known player", fetchedAt: "2026-09-20T12:00:00.000Z" },
-    })).toEqual([
-      "Card 0 is not in My cards.",
-      "Hero Card 5 is not unlocked in My cards.",
-    ]);
-  });
-
-  it("does not publish a made-up average for a deck with Mirror", () => {
-    const mirror = { ...cards[0]!, key: "mirror", id: 28_000_006, name: "Mirror", elixir: { kind: "previous_card_plus" as const, surcharge: 1 } };
-    const mirrorDeck = { cards: ["mirror", ...cards.slice(1).map((card) => card.key)] };
-    const catalog = [mirror, ...cards.slice(1)];
-    expect(deckElixirLabel(mirrorDeck, catalog)).toBe("— avg · Mirror varies");
-    expect(decodeURIComponent(clashDeckLink(mirrorDeck, new Map(catalog.map((card) => [card.key, card]))))).toContain("copyDeck?deck=28000006");
-  });
-
-  it("removes a stale pair payload when building a deck share URL", () => {
-    vi.stubGlobal("window", { location: { href: "https://draft.example/?pair=stale#room=secret" } });
-    const url = new URL(deckShareUrl(deck));
-    expect(url.searchParams.has("pair")).toBe(false);
-    expect(url.searchParams.has("deck")).toBe(true);
-    expect(url.hash).toBe("#decks");
+  it("still opens decks and pairs shared from the old site", () => {
+    const link = (name: string, value: unknown) => ({ location: { href: `https://draft.example/?${name}=${Buffer.from(JSON.stringify(value)).toString("base64url")}#decks` } });
+    vi.stubGlobal("window", link("deck", { v: 1, deck }));
+    expect(sharedDeckFromLocation()).toEqual(deck);
+    vi.stubGlobal("window", link("pair", { v: 1, pair: [deck, deck] }));
+    expect(sharedPairFromLocation()).toEqual([deck, deck]);
   });
 
   it("rejects malformed shared and locally saved decks", () => {

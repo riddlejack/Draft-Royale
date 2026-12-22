@@ -47,7 +47,7 @@ const isFiniteNumber = (value: unknown): value is number => typeof value === "nu
 const isString = (value: unknown): value is string => typeof value === "string" && value.length > 0;
 const isProfile = (value: unknown) => isObject(value) && isString(value.id) && isString(value.displayName) && isFiniteNumber(value.createdAt);
 const isFriend = (value: unknown) => isObject(value) && isString(value.id) && isString(value.displayName) && isFiniteNumber(value.since);
-const isSettings = (value: unknown) => isObject(value) && ["mega", "triple", "classic"].includes(String(value.mode)) && Number.isInteger(value.poolSize) && Number.isInteger(value.pickSeconds) && typeof value.specialForms === "boolean" && (value.mirrorMode === undefined || typeof value.mirrorMode === "boolean") && isString(value.battleMode);
+const isSettings = (value: unknown) => isObject(value) && ["mega", "triple", "classic"].includes(String(value.mode)) && Number.isInteger(value.poolSize) && Number.isInteger(value.pickSeconds) && typeof value.specialForms === "boolean" && (value.mirrorMode === undefined || typeof value.mirrorMode === "boolean") && (value.blind === undefined || typeof value.blind === "boolean") && (value.twist === undefined || ["quad", "sabotage", "steal", "ban"].includes(String(value.twist))) && isString(value.battleMode);
 const isInvite = (value: unknown) => isObject(value)
   && isString(value.id)
   && ["incoming", "outgoing"].includes(String(value.direction))

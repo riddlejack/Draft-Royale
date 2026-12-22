@@ -5,7 +5,13 @@
       "path": "packages/shared"
     },
     {
+      "path": "packages/ledger"
+    },
+    {
       "path": "apps/server"
+    },
+    {
+      "path": "apps/crawler"
     },
     {
       "path": "apps/web"

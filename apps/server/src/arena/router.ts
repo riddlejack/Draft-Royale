@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { createRateLimiter, ipKey, rateLimitBy } from "../rate-limit.js";
 import express, { type Request, type RequestHandler, type Router } from "express";
 import { ArenaError, type ArenaService } from "./service.js";
 
@@ -28,6 +29,7 @@ const asyncRoute = (handler: RequestHandler): RequestHandler => (request, respon
 export const createArenaRouter = (service: ArenaService): Router => {
   const router = express.Router();
   const rateBuckets = new Map<string, { count: number; resetsAt: number }>();
+  const seats = new Set<string>();
   const rateLimit: RequestHandler = (request, response, next) => {
     const timestamp = Date.now();
     if (rateBuckets.size > 2_048) {
@@ -35,19 +37,24 @@ export const createArenaRouter = (service: ArenaService): Router => {
       while (rateBuckets.size > 4_096) rateBuckets.delete(rateBuckets.keys().next().value as string);
     }
     const bearer = request.header("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim();
-    const keys = [
-      `ip:${request.ip}`,
-      ...(bearer ? [`auth:${createHash("sha256").update(bearer).digest("hex")}`] : []),
-    ];
-    const limited = keys.some((key) => {
+    const seat = bearer && `auth:${createHash("sha256").update(bearer).digest("hex")}`;
+    // A school or a phone network can put many players behind one address, so a seat that has worked before has its own allowance.
+    const known = seat !== undefined && seats.has(seat);
+    const limits: [key: string, most: number][] = [[`${known ? "seats" : "ip"}:${ipKey(request.ip)}`, known ? 900 : 60], ...(seat ? [[seat, 60] as [string, number]] : [])];
+    if (seat && !known) response.once("finish", () => {
+      if (response.statusCode >= 400) return;
+      seats.add(seat);
+      if (seats.size > 4_096) seats.delete(seats.values().next().value as string);
+    });
+    const limited = limits.map(([key, most]) => {
       let bucket = rateBuckets.get(key);
       if (!bucket || bucket.resetsAt <= timestamp) {
         bucket = { count: 0, resetsAt: timestamp + 10_000 };
         rateBuckets.set(key, bucket);
       }
       bucket.count += 1;
-      return bucket.count > 60;
-    });
+      return bucket.count > most;
+    }).some(Boolean);
     if (limited) {
       response.status(429).json({ error: "Too many arena requests", code: "RATE_LIMITED" });
       return;
@@ -55,19 +62,25 @@ export const createArenaRouter = (service: ArenaService): Router => {
     next();
   };
 
+  const creationBudget = rateLimitBy(createRateLimiter({ maximum: 40, windowMs: 10 * 60_000 }), (request) => [ipKey(request.ip)], "Too many new drafts. Try again in a few minutes.");
+
   router.use("/api/arena", requestGuard, rateLimit);
 
   router.get("/api/arena/catalog", (_request, response) => response.json(service.catalog));
-  router.post("/api/arena/rooms", (request, response) => response.status(201).json(service.createRoom(request.body ?? {})));
+  router.post("/api/arena/rooms", creationBudget, (request, response) => response.status(201).json(service.createRoom(request.body ?? {})));
   router.post("/api/arena/join", (request, response) => response.status(201).json(service.joinRoom(request.body ?? {})));
+  router.get("/api/arena/results/:id", (request, response) => response.json(service.result(request.params.id)));
   router.get("/api/arena/rooms/:id/catalog", (request, response) => response.json(service.getRoomCatalog(request.params.id, tokenFromHeader(request))));
-  router.get("/api/arena/rooms/:id", (request, response) => response.json(service.getView(request.params.id, tokenFromHeader(request))));
+  router.get("/api/arena/rooms/:id", (request, response) => response.json(service.getView(request.params.id, tokenFromHeader(request), request.query.peek === "1")));
   router.post("/api/arena/rooms/:id/ready", (request, response) => response.json(service.setReady(request.params.id, tokenFromHeader(request), request.body ?? {})));
   router.post("/api/arena/rooms/:id/loaded", (request, response) => response.json(service.setLoaded(request.params.id, tokenFromHeader(request), request.body ?? {})));
   router.post("/api/arena/rooms/:id/pick", (request, response) => response.json(service.pick(request.params.id, tokenFromHeader(request), request.body ?? {})));
+  router.post("/api/arena/rooms/:id/ban", (request, response) => response.json(service.ban(request.params.id, tokenFromHeader(request), request.body ?? {})));
   router.post("/api/arena/rooms/:id/collection", (request, response) => response.json(service.setCollection(request.params.id, tokenFromHeader(request), request.body ?? {})));
   router.post("/api/arena/rooms/:id/settings", (request, response) => response.json(service.setSettings(request.params.id, tokenFromHeader(request), request.body ?? {})));
   router.post("/api/arena/rooms/:id/rematch", (request, response) => response.json(service.rematch(request.params.id, tokenFromHeader(request), request.body ?? {})));
+
+  router.post("/api/arena/rooms/:id/leave", (request, response) => { service.leave(request.params.id, tokenFromHeader(request)); response.status(204).end(); });
 
   router.get("/api/arena/rooms/:id/events", asyncRoute((request, response) => {
     const token = tokenFromHeader(request);

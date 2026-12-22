@@ -1,0 +1,34 @@
+@layer pages {
+  .vs-poster, .vs-battles, .vs-side, .vs-decks, .vs-compare, .vs-modes { --side-a: #4ea8ff; --side-b: #ff9a4d; }
+  .vs-poster { display: grid; gap: 20px; justify-items: center; text-align: center; padding: 34px 28px 28px; border-radius: 24px; border: 1px solid var(--line-strong); box-shadow: var(--shadow); overflow: hidden; grid-template-columns: minmax(0,1fr);
+    background: radial-gradient(70% 130% at 0% 0%, #1f74d2cc, transparent 72%), radial-gradient(70% 130% at 100% 0%, #c4581acc, transparent 72%), linear-gradient(180deg, #1a2a44, #101f35); background-origin: border-box; }
+  .vs-names { width: 100%; display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); gap: 20px; align-items: center; }
+  .vs-name { display: grid; gap: 4px; min-width: 0; text-align: left; } .vs-name.b { text-align: right; } .vs-name b { font: 400 clamp(20px, 3.8vw, 40px)/1.1 var(--display); text-shadow: 0 3px 0 #0007; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding-bottom: 3px; } .vs-name span { font-weight: 700; color: #dbe6f3; }   .vs-name.long b { font-size: clamp(16px, 2.8vw, 32px); } .vs-name:hover b { text-decoration: underline; text-decoration-thickness: 2px; }
+  .vs-mark { font: 400 20px/1 var(--display); color: #ffffffb0; }
+  .vs-score { width: 100%; display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); gap: clamp(12px, 3vw, 34px); align-items: center; font: 400 clamp(64px, 17vw, 168px)/.95 var(--display); text-shadow: 0 .045em 0 #0008; letter-spacing: -.01em; } .vs-score b { font-weight: 400; } .vs-score b:first-child { text-align: right; } .vs-score b:last-child { text-align: left; } .vs-score i { width: .22em; height: .09em; border-radius: 9px; background: #ffffff8c; }
+  .vs-split { display: flex; gap: 2px; width: 100%; height: 8px; } .vs-split i { flex-basis: 0; border-radius: 3px; } .vs-split.tall { height: 14px; max-width: 760px; } .vs-split .a { background: var(--side-a); } .vs-split .b { background: var(--side-b); } .vs-split .d { background: var(--draw); }
+  .vs-lead { font-weight: 800; font-size: clamp(17px, 2.4vw, 22px); overflow-wrap: anywhere; }
+  .vs-verdict { display: grid; gap: 8px; justify-items: center; min-width: 0; } .vs-streak { color: var(--text); background: #0a142280; white-space: normal; }
+  .vs-battles .pl-battle.win { border-left-color: var(--side-a); } .vs-battles .pl-battle.loss { border-left-color: var(--side-b); }
+  .vs-facts { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px 40px; } .vs-facts div { display: grid; } .vs-facts b { font: 400 24px/1.15 var(--display); text-shadow: 0 2px 0 #0007; } .vs-facts span { font-size: 13px; font-weight: 700; color: #cbd8e8; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .vs-poster .pl-form { width: min(100%, 760px); justify-items: center; } .vs-poster .pl-form-plot { width: 100%; justify-content: center; height: 100px; } .vs-poster .pl-form-caption { justify-self: center; } .vs-poster .faint { color: #cbd8e8; }
+  .vs-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; align-items: center; margin-top: 4px; }
+
+  .vs-pair { display: grid; gap: 20px var(--gap); grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); } .vs-pair h3, .vs-compare .head b { font-size: 16px; font-weight: 900; }
+  .vs-side { display: grid; gap: 16px; border-top: 4px solid var(--side-a) !important; align-content: start; } .vs-side.b { border-top-color: var(--side-b) !important; }
+  .vs-decks { display: grid; gap: 10px; align-content: start; grid-template-columns: minmax(0,1fr); } .vs-decks h3 { border-left: 4px solid var(--side-a); padding-left: 10px; } .vs-decks.b h3 { border-left-color: var(--side-b); }
+  .vs-modes { display: grid; gap: 16px; } .vs-modes > div { display: grid; grid-template-columns: 56px minmax(0,1fr) 56px; gap: 14px; align-items: center; } .vs-modes b { font: 400 22px/1 var(--display); } .vs-modes > div > b:first-child { text-align: right; } .vs-modes > div > span { display: grid; gap: 6px; text-align: center; }
+  .vs-together { display: flex; align-items: center; gap: 28px; } .vs-together > b { font: 400 34px/1 var(--display); text-shadow: 0 3px 0 #0006; }
+  .vs-compare { display: grid; } .vs-compare-row { display: grid; grid-template-columns: minmax(0,1fr) 150px minmax(0,1fr); gap: 12px; align-items: center; min-height: 46px; border-bottom: 1px solid var(--line); text-align: center; font-weight: 800; font-size: 18px; color: var(--dim); } .vs-compare-row > :first-child { text-align: right; } .vs-compare-row > :last-child { text-align: left; } .vs-compare-row small { font-size: 12px; font-weight: 700; color: var(--dim); }
+  .vs-compare .best { color: var(--text); font-weight: 900; } .vs-compare .best::before, .vs-compare .best::after { display: inline-block; width: 8px; height: 8px; border-radius: 50%; vertical-align: 2px; } .vs-compare .best.a::before { content: ""; background: var(--side-a); margin-right: 9px; } .vs-compare .best.b::after { content: ""; background: var(--side-b); margin-left: 9px; }
+  .vs-compare .head b { color: var(--text); }
+  .vs-compare-decks { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 40px; padding-top: 20px; } .vs-compare-decks .deck { width: 100%; max-width: 380px; justify-self: end; } .vs-compare-decks .deck:last-child { justify-self: start; } .vs-compare-decks .card .lv { font-size: max(12px, 19cqw); }
+  .vs-suggest { display: grid; text-align: left; } .vs-suggest button { display: flex; justify-content: space-between; gap: 12px; min-height: 46px; align-items: center; padding: 0 12px !important; border-radius: 10px; cursor: pointer; color: var(--text) !important; } .vs-suggest button:hover { background: #ffffff14; }
+
+  @media (max-width: 720px) {
+    .vs-poster { padding: 20px 14px; border-radius: 20px; gap: 16px; } .vs-names { gap: 8px; } .vs-mark { font-size: 14px; } .vs-facts { gap: 12px 24px; } .vs-facts b { font-size: 20px; }
+    .vs-actions .btn.gold { width: 100%; } .vs-actions .btn:not(.gold, .icon) { flex: 1; }
+    .vs-poster .pl-form-plot button:nth-last-child(n+21) { display: none; }
+    .vs-together { justify-content: space-between; gap: 12px; } .vs-compare-row { grid-template-columns: minmax(0,1fr) 104px minmax(0,1fr); font-size: 16px; } .vs-compare-row small { display: block; } .vs-compare-decks { gap: 18px; } .vs-compare-decks .deck { gap: 4px; }
+  }
+}

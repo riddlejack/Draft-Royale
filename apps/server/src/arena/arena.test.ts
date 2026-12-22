@@ -7,6 +7,7 @@ import { filterArenaCards, isChaosSupportedCard, isFixedArenaElixirCost, type Ar
 import request from "supertest";
 import { afterEach, describe, expect, it } from "vitest";
 import { createArenaApp, createArenaService, type ArenaService } from "./index.js";
+import { automaticPickScore } from "./service.js";
 
 const catalog: ArenaCard[] = [
   ...Array.from({ length: 64 }, (_, index) => ({
@@ -234,11 +235,12 @@ describe("authoritative arena service", () => {
     ]);
     expect(completed.participants.map((participant) => participant.deckCount)).toEqual([8, 8]);
 
-    const waiting = arena.rematch(completed.id, pair.host.credential.token, { commandId: "starter-rematch" });
-    expect(waiting.megaStarter).toBe(other(firstStarter));
-    expect(arena.rematch(completed.id, pair.host.credential.token, { commandId: "starter-rematch" }).megaStarter).toBe(other(firstStarter));
-    arena.setReady(completed.id, pair.host.credential.token, { ready: true, commandId: "starter-rematch-host-ready" });
-    arena.setReady(completed.id, pair.guest.credential.token, { ready: true, commandId: "starter-rematch-guest-ready" });
+    const asked = arena.rematch(completed.id, pair.guest.credential.token, { commandId: "starter-rematch" });
+    expect(asked).toMatchObject({ phase: "complete", export: expect.anything() });
+    expect(asked.participants.map((participant) => participant.ready)).toEqual([false, true]);
+    expect(arena.rematch(completed.id, pair.guest.credential.token, { commandId: "starter-rematch" }).phase).toBe("complete");
+    expect(arena.rematch(completed.id, pair.guest.credential.token, { commandId: "starter-rematch-again" }).phase).toBe("complete");
+    expect(arena.rematch(completed.id, pair.host.credential.token, { commandId: "starter-rematch-host" })).toMatchObject({ phase: "loading", megaStarter: other(firstStarter), events: [] });
     arena.setLoaded(completed.id, pair.host.credential.token, { commandId: "starter-rematch-host-loaded" });
     const restarted = arena.setLoaded(completed.id, pair.guest.credential.token, { commandId: "starter-rematch-guest-loaded" });
     expect(restarted).toMatchObject({ phase: "drafting", megaStarter: other(firstStarter), activeSeat: other(firstStarter) });
@@ -639,12 +641,10 @@ describe("authoritative arena service", () => {
       });
     }
     expect(view.phase).toBe("complete");
-    const waiting = arena.rematch(view.id, pair.host.credential.token, { commandId: "mirror-rematch" });
-    expect(waiting).toMatchObject({ phase: "waiting", totalPicks: 7, settings: { mirrorMode: true } });
-    expect(waiting.board).toEqual([]);
-    expect(waiting.events).toEqual([]);
-    arena.setReady(view.id, pair.host.credential.token, { ready: true, commandId: "mirror-rematch-host-ready" });
-    const loading = arena.setReady(view.id, pair.guest.credential.token, { ready: true, commandId: "mirror-rematch-guest-ready" });
+    arena.rematch(view.id, pair.host.credential.token, { commandId: "mirror-rematch" });
+    const loading = arena.rematch(view.id, pair.guest.credential.token, { commandId: "mirror-rematch-guest" });
+    expect(loading).toMatchObject({ phase: "loading", totalPicks: 7, settings: { mirrorMode: true } });
+    expect(loading.events).toEqual([]);
     expect(loading.board).toHaveLength(3);
     expect(loading.board.every((cell) => cell.offeredTo === undefined)).toBe(true);
     expect(loading.participants.every((participant) => participant.deck[0]?.preset === true)).toBe(true);
@@ -1186,10 +1186,9 @@ describe("authoritative arena service", () => {
     const started = arena.setLoaded(host.room.id, guest.credential.token, { commandId: "chaos-rematch-guest-loaded-1" });
     const pair = { host, guest, loading, started };
     completePair(arena, pair, "chaos-before-rematch");
-    const waiting = arena.rematch(host.room.id, host.credential.token, { commandId: "chaos-rematch" });
-    expect(waiting.settings.battleMode).toBe("Chaos Infinite Elixir");
-    arena.setReady(host.room.id, host.credential.token, { ready: true, commandId: "chaos-rematch-host-ready-2" });
-    const nextLoading = arena.setReady(host.room.id, guest.credential.token, { ready: true, commandId: "chaos-rematch-guest-ready-2" });
+    arena.rematch(host.room.id, host.credential.token, { commandId: "chaos-rematch" });
+    const nextLoading = arena.rematch(host.room.id, guest.credential.token, { commandId: "chaos-rematch-guest" });
+    expect(nextLoading.settings.battleMode).toBe("Chaos Infinite Elixir");
     expect(nextLoading.board.every((cell) => {
       const card = realCatalogPayload.cards.find((candidate) => candidate.key === cell.cardKey);
       return !!card && isChaosSupportedCard(card);
@@ -1278,6 +1277,7 @@ describe("authoritative arena service", () => {
     expect(exportErrors).toContain(specialName);
     expect(exportErrors).toMatch(/current 51-card, base-only rules/i);
     expect(resumedViews.flatMap((view) => view.export?.entries ?? []).map((entry) => entry.cardKey)).not.toContain(outside.key);
+    arena.rematch(pair.host.room.id, pair.guest.credential.token, { commandId: "legacy-chaos-rematch-guest" });
     const rematch = arena.rematch(pair.host.room.id, pair.host.credential.token, { commandId: "legacy-chaos-rematch" });
     expect(rematch.settings).toMatchObject({ specialForms: false, groupedSpecialRounds: false });
   });
@@ -1374,7 +1374,7 @@ describe("authoritative arena service", () => {
       expect(own?.deck.map((entry) => entry.form)).toEqual([
         "evolution", "evolution", expect.stringMatching(/hero|champion/), "base", "base", "base", "base", "base",
       ]);
-      expect(opponent).toMatchObject({ deck: [], deckCount: 8 });
+      expect(opponent?.deck).toHaveLength(8);
       expect(completed.events).toHaveLength(8);
       expect(completed.export?.entries).toHaveLength(8);
     }
@@ -1587,7 +1587,8 @@ describe("authoritative arena service", () => {
       let choice = firstLegal(view);
       if (credential.seat === "a" && desired.length) {
         const requested = desired[0] as "evolution" | "hero";
-        const cell = view.board.find((candidate) => candidate.legalForms.includes(requested));
+        // A Champion's Evolution fills two of the three special slots, which would leave no room for the rest.
+        const cell = view.board.find((candidate) => candidate.legalForms.includes(requested) && !candidate.legalForms.includes("champion"));
         if (cell) {
           choice = { cardKey: cell.cardKey, form: requested };
           desired.shift();
@@ -1729,6 +1730,30 @@ describe("authoritative arena service", () => {
     expect(own.filter((entry) => entry.form === "hero")).toHaveLength(2);
   });
 
+  it("lets a Champion's Evolution share a deck with one other special form and exports it to the Wild slot", () => {
+    const heroes = realCatalogPayload.cards.filter((card) => card.forms.some((form) => form.key === "hero") && card.key !== "giant").slice(0, 2).map((card) => card.key);
+    const evolution = "giant";
+    const bases = realCatalogPayload.cards.filter((card) => card.forms.some((form) => form.key === "base") && !heroes.includes(card.key) && card.key !== evolution).slice(0, 16).map((card) => card.key);
+    const arena = service({ catalog: realCatalogPayload.cards, catalogVersion: realCatalogPayload.version });
+    const pair = createPairWithSettings(arena, { mode: "mega", poolSize: 20, pickSeconds: 120, specialForms: true, battleMode: "Friendly", includeCards: ["archer-queen", evolution, ...heroes, ...bases] });
+    const wanted: [string, "evolution" | "hero"][] = [["archer-queen", "evolution"], [heroes[0] as string, "hero"]];
+    let step = 0;
+    for (let view = arena.getView(pair.host.room.id, pair.host.credential.token); view.phase === "drafting"; view = arena.getView(pair.host.room.id, pair.host.credential.token)) {
+      const seat = view.activeSeat as "a" | "b"; const { token } = credentialFor(pair, seat); const own = arena.getView(view.id, token);
+      const next = seat === "a" ? wanted.shift() : undefined;
+      if (seat === "a" && !next) for (const [key, form] of [[evolution, "evolution"], [heroes[1], "hero"]]) {
+        const cell = own.board.find((candidate) => candidate.cardKey === key && !candidate.selectedBy);
+        if (cell) expect(cell.legalForms).not.toContain(form);
+      }
+      const plain = own.board.find((cell) => bases.includes(cell.cardKey) && cell.legalForms.includes("base"));
+      if (next) expect(own.board.find((cell) => cell.cardKey === next[0])?.legalForms).toContain(next[1]);
+      arena.pick(view.id, token, { cardKey: next?.[0] ?? plain!.cardKey, form: next?.[1] ?? "base", commandId: `evolved-champion-${step++}`, expectedRevision: own.revision });
+    }
+    const done = arena.getView(pair.host.room.id, pair.host.credential.token);
+    expect(done.export?.entries.slice(0, 3).map((entry) => entry.form)).toEqual(["base", "hero", "evolution"]);
+    expect(done.export?.entries[2]?.cardKey).toBe("archer-queen");
+  });
+
   it("keeps automatic completion within one Champion per deck", () => {
     let timestamp = 1_000;
     const champions = realCatalogPayload.cards.filter((card) => card.forms.length === 1 && card.forms[0]?.key === "champion").slice(0, 2).map((card) => card.key);
@@ -1840,8 +1865,7 @@ describe("authoritative arena service", () => {
       const opponent = privateView.participants.find((participant) => participant.seat !== credential.seat);
       expect(own?.deck).toHaveLength(8);
       expect(opponent?.deckCount).toBe(8);
-      expect(opponent?.deck).toHaveLength(mode === "classic" ? 4 : 0);
-      expect(opponent?.deck.every((entry) => entry.pickedBy === credential.seat)).toBe(true);
+      expect(opponent?.deck).toHaveLength(8);
       expect(privateView.events).toHaveLength(decisionsPerSeat);
       expect(privateView.events.every((event) => event.seat === credential.seat)).toBe(true);
       expect(privateView.export?.entries).toHaveLength(8);
@@ -1929,7 +1953,7 @@ describe("authoritative arena service", () => {
     ]);
     expect(completed.events).toHaveLength(8);
     expect(completed.events.every((event) => event.automatic)).toBe(true);
-    expect(bot).toMatchObject({ deck: [], deckCount: 8, bot: true });
+    expect(bot).toMatchObject({ deckCount: 8, bot: true });
   });
 
   it("restores viewer-specific grouped round metadata and locked offers", () => {
@@ -1954,6 +1978,62 @@ describe("authoritative arena service", () => {
     expect(resumedGuest.currentRound).toMatchObject({ roundNumber: 1, kind: "evolution", remainingSpecialRounds: 3 });
     expect(resumedHost.board.filter((cell) => cell.offeredTo === "a").every((cell) => cell.legalForms[0] === "evolution")).toBe(true);
     expect(resumedGuest.board.filter((cell) => cell.offeredTo === "b").every((cell) => cell.legalForms[0] === "evolution")).toBe(true);
+  });
+
+  it("starts as soon as a ready guest joins a ready host, after an invite preview", () => {
+    const arena = service();
+    const host = arena.createRoom({ name: "Host", tag: "#ppp2", ready: true, settings: { mode: "triple" } });
+    expect(host.room.participants[0]).toMatchObject({ ready: true, tag: "#PPP2" });
+    expect(arena.joinRoom({ inviteCode: host.room.inviteCode, preview: true })).toMatchObject({ roomId: host.room.id, hostName: "Host", hostTag: "#PPP2", open: true, settings: { mode: "triple" } });
+    expect(arena.setSettings(host.room.id, host.credential.token, { settings: { mode: "mega" }, commandId: "alone" }).participants[0]!.ready).toBe(true);
+    const guest = arena.joinRoom({ inviteCode: host.room.inviteCode, name: "Guest", tag: "not a tag", ready: true });
+    expect(guest.room.phase).toBe("loading");
+    expect(guest.room.participants[1]).not.toHaveProperty("tag");
+    expect(arena.joinRoom({ inviteCode: host.room.inviteCode, preview: true }).open).toBe(false);
+  });
+
+  it("uses the lifted card on timeout, keeps it private and refuses illegal ones", async () => {
+    let timestamp = 1_000;
+    const arena = service({ now: () => timestamp });
+    const pair = createPair(arena);
+    const active = credentialFor(pair, pair.started.activeSeat!); const waiting = credentialFor(pair, other(pair.started.activeSeat!));
+    const view = arena.getView(active.roomId, active.token);
+    const cell = view.board.filter((candidate) => candidate.legalForms.length > 1).at(-1)!;
+    const choice = { cardKey: cell.cardKey, form: cell.legalForms.at(-1)! };
+    expect(arena.pick(view.id, active.token, { ...choice, hover: true, commandId: "lift" }).revision).toBe(view.revision);
+    expect(JSON.stringify(arena.getView(view.id, waiting.token))).not.toMatch(/hover/);
+    expect(() => arena.pick(view.id, waiting.token, { ...choice, hover: true, commandId: "lift-b" })).toThrow(/no active pick/i);
+    expect(() => arena.pick(view.id, active.token, { cardKey: "missing", form: "base", hover: true, commandId: "lift-c" })).toThrow(/not in the current offer/i);
+    timestamp += 121_000;
+    expect(() => arena.pick(view.id, active.token, { ...firstLegal(view), commandId: "late", expectedRevision: view.revision })).toThrow(/automatic pick/i);
+    expect(arena.getView(view.id, active.token).events[0]).toMatchObject({ ...choice, automatic: true });
+  });
+
+  it("fills missing roles before anything else when it picks for somebody", () => {
+    const card = (key: string) => realCatalogPayload.cards.find((candidate) => candidate.key === key)!;
+    const best = (keys: string[], deck: string[]) => [...keys].sort((a, b) => automaticPickScore(card(b), "base", deck.map(card)) - automaticPickScore(card(a), "base", deck.map(card)))[0];
+    expect(best(["golem", "knight", "hog-rider", "clone"], [])).toBe("hog-rider");
+    expect(best(["giant", "the-log", "knight"], ["hog-rider", "musketeer"])).toBe("the-log");
+    expect(best(["zap", "fireball", "knight"], ["hog-rider", "the-log", "arrows"])).toBe("fireball");
+    expect(automaticPickScore(card("knight"), "evolution", [])).toBeGreaterThan(automaticPickScore(card("knight"), "base", []));
+  });
+
+  it("gives a practice bot a balanced deck at a human pace", async () => {
+    const arena = service({ catalog: realCatalogPayload.cards, botDelayMs: 0 });
+    const roles = (deck: string[]) => ({ win: deck.some((key) => ["hog-rider", "giant", "golem", "balloon", "lava-hound", "royal-giant", "x-bow", "mortar", "goblin-barrel", "graveyard", "miner", "battle-ram", "ram-rider", "wall-breakers", "royal-hogs", "electro-giant", "goblin-giant", "goblin-drill", "elixir-golem", "skeleton-barrel", "three-musketeers", "rune-giant"].includes(key)),
+      spells: deck.filter((key) => realCatalogPayload.cards.find((card) => card.key === key)?.kind === "spell").length });
+    for (let game = 0; game < 4; game += 1) {
+      const host = arena.createRoom({ name: "Host", practice: true, settings: { mode: "mega", pickSeconds: 120 } });
+      arena.setReady(host.room.id, host.credential.token, { ready: true, commandId: "r" });
+      let view = arena.setLoaded(host.room.id, host.credential.token, { commandId: "l" });
+      for (let guard = 0; view.phase === "drafting" && guard < 400; guard += 1) {
+        if (view.activeSeat === "a") view = arena.pick(view.id, host.credential.token, { ...firstLegal(view), commandId: `p${view.revision}`, expectedRevision: view.revision });
+        else { await new Promise((resolve) => setTimeout(resolve, 2)); view = arena.getView(view.id, host.credential.token); }
+      }
+      const { win, spells } = roles(view.participants[1]!.deck.map((entry) => entry.cardKey));
+      expect(win).toBe(true); expect(spells).toBeGreaterThan(0); expect(spells).toBeLessThan(5);
+      expect(arena.rematch(view.id, host.credential.token, { commandId: "again" }).phase).toBe("loading");
+    }
   });
 
   it("commits an elapsed human deadline from persisted server time", async () => {

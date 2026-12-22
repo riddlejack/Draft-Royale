@@ -12,29 +12,30 @@ import { repoRoot } from "../config.js";
 import { CollectionImportError } from "../arena/collection-import.js";
 import type { SocialService } from "../social/service.js";
 import { createAccountRouter } from "./router.js";
-import type { AccountService } from "./service.js";
+import { createPasswordHasher } from "./password-hash.js";
+import { createAccountService, type AccountService } from "./service.js";
 
 const catalog = (JSON.parse(readFileSync(path.join(repoRoot, "data/catalog/arena-catalog.json"), "utf8")) as { cards: ArenaCard[] }).cards;
 const cleanup: (() => void)[] = [];
 afterEach(() => cleanup.splice(0).reverse().forEach((close) => close()));
 describe("remembered player accounts", () => {
-  it("starts without a personal roster and keeps securely registered profiles stable across restarts", () => {
+  it("starts without a personal roster and keeps securely registered profiles stable across restarts", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "draft-accounts-"));
     cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
     const options = { catalog, catalogVersion: "test", databasePath: path.join(dir, "test.sqlite") };
     const app = createArenaApp(options);
     const accounts = app.locals.accountService as AccountService;
     expect(accounts.list()).toEqual([]);
-    expect(() => accounts.register({ displayName: "NewFriend", tag: "#P0LYQ", password: "NewFriend" })).toThrow(/12–128/);
-    const first = accounts.register({ displayName: "NewFriend", tag: "#P0LYQ", password: "correct horse battery" });
+    await expect(accounts.register({ displayName: "NewFriend", tag: "#P0LYQ", password: "NewFriend" })).rejects.toThrow(/12–128/);
+    const first = await accounts.register({ displayName: "NewFriend", tag: "#P0LYQ", password: "correct horse battery" });
     expect(first.account.tag).toBe("#P0LYQ");
     expect(first.recoveryCode).toMatch(/^DR-(?:[A-F0-9]{4}-){5}[A-F0-9]{4}$/);
     expect(first.state.friends).toEqual([]);
-    expect(() => accounts.login({ username: "NewFriend", password: "wrong password value" })).toThrow("incorrect");
+    await expect(accounts.login({ username: "NewFriend", password: "wrong password value" })).rejects.toThrow("incorrect");
     app.locals.arenaService.close();
     const restored = createArenaApp(options);
     cleanup.push(() => restored.locals.arenaService.close());
-    const second = (restored.locals.accountService as AccountService).login({ username: "newfriend", password: "correct horse battery" });
+    const second = await (restored.locals.accountService as AccountService).login({ username: "newfriend", password: "correct horse battery" });
     expect(second.credential.profileId).toBe(first.credential.profileId);
     expect(second.credential.token).not.toBe(first.credential.token);
     expect(second.state.friends).toHaveLength(0);
@@ -43,11 +44,11 @@ describe("remembered player accounts", () => {
     const app = createArenaApp({ catalog, catalogVersion: "test", databasePath: ":memory:" });
     cleanup.push(() => app.locals.arenaService.close());
     const accounts = app.locals.accountService as AccountService;
-    const first = accounts.register({ displayName: "NewFriend", tag: "#P0LYQ", password: "a secure local password" });
-    const second = accounts.register({ displayName: "Someone", tag: "#P0LYQ", password: "another secure password" });
+    const first = await accounts.register({ displayName: "NewFriend", tag: "#P0LYQ", password: "a secure local password" });
+    const second = await accounts.register({ displayName: "Someone", tag: "#P0LYQ", password: "another secure password" });
     expect(first.account.tag).toBe(second.account.tag);
     expect(first.account.profileId).not.toBe(second.account.profileId);
-    expect(accounts.login({ username: "NewFriend", password: "a secure local password" }).credential.profileId).toBe(first.account.profileId);
+    expect((await accounts.login({ username: "NewFriend", password: "a secure local password" })).credential.profileId).toBe(first.account.profileId);
     const firstBearer = { Authorization: `Bearer ${first.credential.token}` };
     const secondBearer = { Authorization: `Bearer ${second.credential.token}` };
     await request(app).post("/api/decks").set(firstBearer).send({
@@ -65,7 +66,7 @@ describe("remembered player accounts", () => {
     cleanup.push(() => app.locals.arenaService.close());
     await request(app).get("/api/accounts").expect(404);
   });
-  it("upgrades the original six-column account table without changing profile identity or retaining a unique tag constraint", () => {
+  it("upgrades the original six-column account table without changing profile identity or retaining a unique tag constraint", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "draft-original-schema-"));
     cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
     const databasePath = path.join(dir, "test.sqlite");
@@ -88,9 +89,9 @@ describe("remembered player accounts", () => {
     const app = createArenaApp({ catalog, catalogVersion: "test", databasePath });
     const accounts = app.locals.accountService as AccountService;
     expect(accounts.list()).toEqual([expect.objectContaining({ profileId, tag: "#P0LYQ" })]);
-    expect(() => accounts.login({ username: "Original", password: "old display password" })).toThrow(/administrator reset/i);
-    expect(() => accounts.register({ displayName: "Original", password: "replacement durable password" })).toThrow(/already has an account/i);
-    expect(accounts.register({ displayName: "AlsoTracking", tag: "#P0LYQ", password: "different durable password" }).account.tag).toBe("#P0LYQ");
+    await expect(accounts.login({ username: "Original", password: "old display password" })).rejects.toThrow(/administrator reset/i);
+    await expect(accounts.register({ displayName: "Original", password: "replacement durable password" })).rejects.toThrow(/already has an account/i);
+    expect((await accounts.register({ displayName: "AlsoTracking", tag: "#P0LYQ", password: "different durable password" })).account.tag).toBe("#P0LYQ");
     app.locals.arenaService.close();
 
     const migrated = new DatabaseSync(databasePath);
@@ -111,8 +112,8 @@ describe("remembered player accounts", () => {
     const options = { catalog, catalogVersion: "test", databasePath };
     let app = createArenaApp(options);
     let accounts = app.locals.accountService as AccountService;
-    const legacy = accounts.register({ displayName: "LegacyPlayer", tag: "#P0LYQ", password: "temporary secure pass" });
-    const friend = accounts.register({ displayName: "TrustedFriend", tag: "#28PYL", password: "another secure phrase" });
+    const legacy = await accounts.register({ displayName: "LegacyPlayer", tag: "#P0LYQ", password: "temporary secure pass" });
+    const friend = await accounts.register({ displayName: "TrustedFriend", tag: "#28PYL", password: "another secure phrase" });
     const legacyBearer = { Authorization: `Bearer ${legacy.credential.token}` };
     const friendBearer = { Authorization: `Bearer ${friend.credential.token}` };
     const link = await request(app).post("/api/social/friend-links").set(legacyBearer).send({ commandId: "legacy-link" }).expect(201);
@@ -139,7 +140,7 @@ describe("remembered player accounts", () => {
     app = createArenaApp(options);
     accounts = app.locals.accountService as AccountService;
     expect(accounts.list().map((account) => account.displayName)).toEqual(["LegacyPlayer", "TrustedFriend"]);
-    expect(() => accounts.login({ username: "LegacyPlayer", password: "temporary secure pass" })).toThrow(/administrator reset/i);
+    await expect(accounts.login({ username: "LegacyPlayer", password: "temporary secure pass" })).rejects.toThrow(/administrator reset/i);
     const oldBearer = { Authorization: `Bearer ${oldToken}` };
     await request(app).get("/api/accounts/session").set(oldBearer).expect(401);
     await request(app).get("/api/social/state").set(oldBearer).expect(401);
@@ -162,8 +163,8 @@ describe("remembered player accounts", () => {
 
     app = createArenaApp(options);
     accounts = app.locals.accountService as AccountService;
-    expect(() => accounts.login({ username: "LegacyPlayer", password: "temporary secure pass" })).toThrow("incorrect");
-    const migrated = accounts.login({ username: "LegacyPlayer", password: migratedPassword });
+    await expect(accounts.login({ username: "LegacyPlayer", password: "temporary secure pass" })).rejects.toThrow("incorrect");
+    const migrated = await accounts.login({ username: "LegacyPlayer", password: migratedPassword });
     expect(migrated.credential.profileId).toBe(legacy.account.profileId);
     expect(migrated.credential.token).not.toBe(migratedToken);
     await request(app).get("/api/accounts/session").set(oldBearer).expect(401);
@@ -176,7 +177,7 @@ describe("remembered player accounts", () => {
 
     app = createArenaApp(options);
     cleanup.push(() => app.locals.arenaService.close());
-    expect((app.locals.accountService as AccountService).login({ username: "LegacyPlayer", password: migratedPassword }).credential.profileId).toBe(legacy.account.profileId);
+    expect((await (app.locals.accountService as AccountService).login({ username: "LegacyPlayer", password: migratedPassword })).credential.profileId).toBe(legacy.account.profileId);
     await request(app).get("/api/social/state").set(oldBearer).expect(401);
   });
 
@@ -187,8 +188,8 @@ describe("remembered player accounts", () => {
     const options = { catalog, catalogVersion: "test", databasePath };
     let app = createArenaApp(options);
     let accounts = app.locals.accountService as AccountService;
-    const reset = accounts.register({ displayName: "ResetFriend", tag: "#P0LYQ", password: "temporary secure pass" });
-    const friend = accounts.register({ displayName: "TrustedFriend", tag: "#28PYL", password: "another secure phrase" });
+    const reset = await accounts.register({ displayName: "ResetFriend", tag: "#P0LYQ", password: "temporary secure pass" });
+    const friend = await accounts.register({ displayName: "TrustedFriend", tag: "#28PYL", password: "another secure phrase" });
     const resetBearer = { Authorization: `Bearer ${reset.credential.token}` };
     const friendBearer = { Authorization: `Bearer ${friend.credential.token}` };
     const link = await request(app).post("/api/social/friend-links").set(resetBearer).send({ commandId: "reset-link" }).expect(201);
@@ -224,10 +225,10 @@ describe("remembered player accounts", () => {
     app = createArenaApp(options);
     cleanup.push(() => app.locals.arenaService.close());
     accounts = app.locals.accountService as AccountService;
-    expect(() => accounts.login({ username: "ResetFriend", password: "temporary secure pass" })).toThrow(/use Create account/i);
-    expect(() => accounts.register({ displayName: "ResetFriend", password: "replacement durable password" })).toThrow(/one-time reset code/i);
-    expect(() => accounts.register({ displayName: "ResetFriend", password: "replacement durable password", resetCode: "wrong code" })).toThrow(/one-time reset code/i);
-    const claimed = accounts.register({ displayName: "ResetFriend", tag: "#28PYL", password: "replacement durable password", resetCode });
+    await expect(accounts.login({ username: "ResetFriend", password: "temporary secure pass" })).rejects.toThrow(/use Create account/i);
+    await expect(accounts.register({ displayName: "ResetFriend", password: "replacement durable password" })).rejects.toThrow(/one-time reset code/i);
+    await expect(accounts.register({ displayName: "ResetFriend", password: "replacement durable password", resetCode: "wrong code" })).rejects.toThrow(/one-time reset code/i);
+    const claimed = await accounts.register({ displayName: "ResetFriend", tag: "#28PYL", password: "replacement durable password", resetCode });
     expect(claimed.account).toMatchObject({ profileId: reset.account.profileId, tag: "#P0LYQ" });
     expect(claimed.collection).toEqual(collection);
     expect(claimed.recoveryCode).toMatch(/^DR-/);
@@ -239,7 +240,7 @@ describe("remembered player accounts", () => {
     await request(app).get("/api/social/state").set(resetBearer).expect(401);
     await request(app).get("/api/decks/mine").set(resetBearer).expect(401);
     await request(app).get("/api/tracker/summary").set(resetBearer).expect(401);
-    expect(() => accounts.register({ displayName: "ResetFriend", password: "another durable password", resetCode })).toThrow(/already has an account/i);
+    await expect(accounts.register({ displayName: "ResetFriend", password: "another durable password", resetCode })).rejects.toThrow(/already has an account/i);
   });
 
   it("persists account-owned collections and uses one-time recovery to revoke every older session", async () => {
@@ -247,9 +248,9 @@ describe("remembered player accounts", () => {
     cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
     const options = { catalog, catalogVersion: "test", databasePath: path.join(dir, "test.sqlite") };
     let app = createArenaApp(options);
-    const registered = (app.locals.accountService as AccountService).register({ displayName: "Recoverable", password: "first durable password" });
+    const registered = await (app.locals.accountService as AccountService).register({ displayName: "Recoverable", password: "first durable password" });
     const firstBearer = { Authorization: `Bearer ${registered.credential.token}` };
-    const second = (app.locals.accountService as AccountService).login({ username: "Recoverable", password: "first durable password" });
+    const second = await (app.locals.accountService as AccountService).login({ username: "Recoverable", password: "first durable password" });
     const secondBearer = { Authorization: `Bearer ${second.credential.token}` };
     await request(app).patch("/api/accounts/profile").set(firstBearer).send({ tag: "#P0LYQ" }).expect(200);
     const collection = { cards: ["knight", "archers"], forms: { archers: ["base"] }, source: "manual" };
@@ -288,8 +289,8 @@ describe("remembered player accounts", () => {
     const app = createArenaApp({ catalog, catalogVersion: "test", databasePath: ":memory:", initialDealMs: 0 });
     cleanup.push(() => app.locals.arenaService.close());
     const accounts = app.locals.accountService as AccountService;
-    const host = accounts.register({ displayName: "HostFriend", password: "a secure local password" });
-    const guest = accounts.register({ displayName: "GuestFriend", password: "another secure password" });
+    const host = await accounts.register({ displayName: "HostFriend", password: "a secure local password" });
+    const guest = await accounts.register({ displayName: "GuestFriend", password: "another secure password" });
     const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
     const link = await request(app).post("/api/social/friend-links").set(bearer(host.credential.token)).send({ commandId: "link" }).expect(201);
     await request(app).post("/api/social/friend-links/accept").set(bearer(guest.credential.token)).send({ token: link.body.friendLink.token, commandId: "accept-link" }).expect(200);
@@ -301,8 +302,8 @@ describe("remembered player accounts", () => {
     const accepted = await request(app).post(`/api/social/invites/${inviteId}/accept`).set(bearer(guest.credential.token)).send({ collection: null, commandId: "accept" }).expect(200);
     const firstHost = await request(app).get(`/api/social/invites/${inviteId}/session`).set(bearer(host.credential.token)).expect(200);
 
-    const hostAgain = accounts.login({ username: "HostFriend", password: "a secure local password" });
-    const guestAgain = accounts.login({ username: "GuestFriend", password: "another secure password" });
+    const hostAgain = await accounts.login({ username: "HostFriend", password: "a secure local password" });
+    const guestAgain = await accounts.login({ username: "GuestFriend", password: "another secure password" });
     const secondHost = await request(app).get(`/api/social/invites/${inviteId}/session`).set(bearer(hostAgain.credential.token)).expect(200);
     const secondGuest = await request(app).get(`/api/social/invites/${inviteId}/session`).set(bearer(guestAgain.credential.token)).expect(200);
     // Both devices of one account hold the same room seat instead of evicting each other.
@@ -310,53 +311,111 @@ describe("remembered player accounts", () => {
     expect(secondGuest.body.session.credential).toEqual(accepted.body.session.credential);
     await request(app).get(`/api/social/invites/${inviteId}/session`).set(bearer(host.credential.token)).expect(200);
   });
-  it("befriends the first account on each club tag and nobody who merely tracks the same tag later", () => {
-    const app = createArenaApp({ catalog, catalogVersion: "test", databasePath: ":memory:", clubTags: ["#P0LYQ", "#2CGYR", "8QQ2"] });
-    cleanup.push(() => app.locals.arenaService.close());
-    const accounts = app.locals.accountService as AccountService;
-    accounts.register({ displayName: "FirstFriend", tag: "#P0LYQ", password: "a secure local password" });
-    const second = accounts.register({ displayName: "SecondFriend", password: "another secure password" });
-    const copycat = accounts.register({ displayName: "Copycat", password: "a third secure password" });
-    const outsider = accounts.register({ displayName: "Outsider", tag: "#9999", password: "a fourth secure password" });
-    const friendsOf = (username: string, password: string) => accounts.login({ username, password }).state.friends.map((friend) => friend.displayName).sort();
-    expect(friendsOf("FirstFriend", "a secure local password")).toEqual([]);
-    accounts.updateTag(second.account.profileId, "#2CGYR");
-    accounts.updateTag(copycat.account.profileId, "#P0LYQ");
-    expect(friendsOf("FirstFriend", "a secure local password")).toEqual(["SecondFriend"]);
-    expect(friendsOf("SecondFriend", "another secure password")).toEqual(["FirstFriend"]);
-    expect(friendsOf("Copycat", "a third secure password")).toEqual([]);
-    expect(outsider.state.friends).toEqual([]);
-    expect(friendsOf("Outsider", "a fourth secure password")).toEqual([]);
+  it("befriends only the accounts that already held the club tags, and never anyone who types one in later", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "draft-club-"));
+    cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+    const databasePath = path.join(dir, "test.sqlite");
+    const clubTags = ["#P0LYQ", "#2CGYR", "8QQ2"];
+    const open = (tags?: string[]) => {
+      const app = createArenaApp({ catalog, catalogVersion: "test", databasePath, ...(tags ? { clubTags: tags } : {}) });
+      return { app, accounts: app.locals.accountService as AccountService, close: () => app.locals.arenaService.close() };
+    };
+    const before = open();
+    const olderStranger = await before.accounts.register({ displayName: "OlderStranger", password: "an older secure password" });
+    const first = await before.accounts.register({ displayName: "FirstFriend", tag: "#P0LYQ", password: "a secure local password" });
+    await before.accounts.register({ displayName: "SecondFriend", tag: "#2CGYR", password: "another secure password" });
+    // The stranger's account is older, but it only took the tag after its real holder had it.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    before.accounts.updateTag(olderStranger.account.profileId, "#P0LYQ");
+    before.close();
+    const reset = new DatabaseSync(databasePath);
+    reset.exec("DELETE FROM club_account_meta WHERE key='club_owners_recorded'; DELETE FROM club_tag_owners;");
+    reset.close();
+
+    const running = open(clubTags);
+    const friendsOf = async (accounts: AccountService, username: string, password: string) => (await accounts.login({ username, password })).state.friends.map((friend) => friend.displayName).sort();
+    expect(await friendsOf(running.accounts, "FirstFriend", "a secure local password")).toEqual(["SecondFriend"]);
+    expect(await friendsOf(running.accounts, "OlderStranger", "an older secure password")).toEqual([]);
+    const claimant = await running.accounts.register({ displayName: "Claimant", tag: "#8QQ2", password: "a third secure password" });
+    running.accounts.updateTag(first.account.profileId, "#9999");
+    running.accounts.updateTag(claimant.account.profileId, "#P0LYQ");
+    running.close();
+
+    const restarted = open(clubTags);
+    cleanup.push(restarted.close);
+    expect(await friendsOf(restarted.accounts, "FirstFriend", "a secure local password")).toEqual(["SecondFriend"]);
+    expect(await friendsOf(restarted.accounts, "SecondFriend", "another secure password")).toEqual(["FirstFriend"]);
+    expect(await friendsOf(restarted.accounts, "Claimant", "a third secure password")).toEqual([]);
+    expect(await friendsOf(restarted.accounts, "OlderStranger", "an older secure password")).toEqual([]);
   });
-  it("keeps a reset stand-in account tracked until its player signs up, then replaces it and fixes names from saved imports", () => {
+  it("keeps a reset stand-in account and its friendships when someone else types its tag, and fixes names from saved imports", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "draft-club-"));
     cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
     const databasePath = path.join(dir, "test.sqlite");
     const seeded = createArenaApp({ catalog, catalogVersion: "test", databasePath });
     const seedAccounts = seeded.locals.accountService as AccountService;
-    const owner = seedAccounts.register({ displayName: "OwnerFriend", tag: "#P0LYQ", password: "a secure local password" });
-    const standIn = seedAccounts.register({ displayName: "StandIn", tag: "#2CGYR", password: "another secure password" });
-    const real = seedAccounts.register({ displayName: "Typed Rude Name", password: "a third secure password" });
-    seedAccounts.saveCollection(real.account.profileId, { cards: [catalog[0]!.key], forms: {}, source: "api", profile: { tag: "#2CGYR", name: "RealInGame", fetchedAt: new Date().toISOString() } });
+    const owner = await seedAccounts.register({ displayName: "OwnerFriend", tag: "#P0LYQ", password: "a secure local password" });
+    const standIn = await seedAccounts.register({ displayName: "StandIn", tag: "#2CGYR", password: "another secure password" });
+    const other = await seedAccounts.register({ displayName: "Typed Rude Name", password: "a third secure password" });
+    seedAccounts.saveCollection(other.account.profileId, { cards: [catalog[0]!.key], forms: {}, source: "api", profile: { tag: "#2CGYR", name: "RealInGame", fetchedAt: new Date().toISOString() } });
     (seeded.locals.socialService as SocialService).ensureFriendship(owner.account.profileId, standIn.account.profileId);
+    seedAccounts.updateTag(other.account.profileId, "#2CGYR");
     seeded.locals.arenaService.close();
     const edit = new DatabaseSync(databasePath);
     edit.prepare("UPDATE club_accounts SET password_version=-1, password_enabled=0 WHERE profile_id=?").run(standIn.account.profileId);
     edit.prepare("DELETE FROM account_sessions WHERE profile_id=?").run(standIn.account.profileId);
     edit.close();
 
-    const waiting = createArenaApp({ catalog, catalogVersion: "test", databasePath, clubTags: ["#P0LYQ", "#2CGYR"] });
-    const waitingAccounts = waiting.locals.accountService as AccountService;
-    expect(waitingAccounts.list().map((account) => account.username)).toContain("standin");
-    expect(waitingAccounts.login({ username: "OwnerFriend", password: "a secure local password" }).state.friends.map((friend) => friend.displayName)).toEqual(["StandIn"]);
-    waitingAccounts.updateTag(real.account.profileId, "#2CGYR");
-    expect(waitingAccounts.list().map((account) => account.username)).not.toContain("standin");
-    waiting.locals.arenaService.close();
-
     const restarted = createArenaApp({ catalog, catalogVersion: "test", databasePath, clubTags: ["#P0LYQ", "#2CGYR"] });
     cleanup.push(() => restarted.locals.arenaService.close());
-    const friends = (restarted.locals.accountService as AccountService).login({ username: "OwnerFriend", password: "a secure local password" }).state.friends;
-    expect(friends.map((friend) => friend.displayName)).toEqual(["RealInGame"]);
+    const accounts = restarted.locals.accountService as AccountService;
+    expect(accounts.list().map((account) => account.username)).toContain("standin");
+    expect(accounts.forProfile(other.account.profileId)?.displayName).toBe("RealInGame");
+    const friends = (await accounts.login({ username: "OwnerFriend", password: "a secure local password" })).state.friends;
+    expect(friends.map((friend) => friend.displayName)).toEqual(["StandIn"]);
+  });
+  it("limits account creation per connection without counting failed attempts, and stops at the abuse ceiling", async () => {
+    const app = createArenaApp({ catalog, catalogVersion: "test", databasePath: ":memory:" });
+    cleanup.push(() => app.locals.arenaService.close());
+    const register = (displayName: string, password = "a secure local password") => request(app).post("/api/accounts/register").send({ displayName, password });
+    await register("Player0", "short").expect(400);
+    for (let index = 0; index < 20; index += 1) await register(`Player${index}`).expect(201);
+    await register("Player0").expect(409);
+    const refused = await register("OneTooMany").expect(429);
+    expect(refused.body.code).toBe("RATE_LIMITED");
+    expect(Number(refused.headers["retry-after"])).toBeGreaterThan(0);
+    await request(app).post("/api/accounts/login").send({ username: "Player3", password: "a secure local password" }).expect(200);
+
+    const small = createAccountService({ databasePath: ":memory:", social: app.locals.socialService as SocialService, normalizeCollection: (input) => input as never, maxAccounts: 1 });
+    cleanup.push(() => small.close());
+    await small.register({ displayName: "Only One", password: "a secure local password" });
+    await expect(small.register({ displayName: "Second One", password: "a secure local password" })).rejects.toMatchObject({ status: 503, code: "ACCOUNT_LIMIT" });
+  });
+  it("creates one account when the same name is registered twice at once, and spends a recovery code once", async () => {
+    const app = createArenaApp({ catalog, catalogVersion: "test", databasePath: ":memory:" });
+    cleanup.push(() => app.locals.arenaService.close());
+    const accounts = app.locals.accountService as AccountService;
+    const attempts = await Promise.allSettled([1, 2, 3].map(() => accounts.register({ displayName: "SameName", password: "a secure local password" })));
+    const created = attempts.filter((attempt) => attempt.status === "fulfilled");
+    expect(created).toHaveLength(1);
+    expect(attempts.filter((attempt) => attempt.status === "rejected").map((attempt) => (attempt.reason as { code: string }).code)).toEqual(["USERNAME_TAKEN", "USERNAME_TAKEN"]);
+    const recoveryCode = created[0]!.value.recoveryCode;
+    const recoveries = await Promise.allSettled(["first new password", "second new password"].map((newPassword) => accounts.recover({ username: "SameName", recoveryCode, newPassword })));
+    expect(recoveries.map((attempt) => attempt.status).sort()).toEqual(["fulfilled", "rejected"]);
+  });
+  it("hashes a bounded number of passwords at once and turns the rest away", async () => {
+    const hash = createPasswordHasher({ concurrency: 1, maxQueued: 2 });
+    const results = await Promise.allSettled(Array.from({ length: 5 }, () => hash("password", "salt")));
+    expect(results.map((result) => result.status)).toEqual(["fulfilled", "fulfilled", "fulfilled", "rejected", "rejected"]);
+    expect((await hash("password", "salt")).equals(scryptSync("password", "salt", 32))).toBe(true);
+  });
+  it("limits how often one session can make the server call the Clash Royale API", async () => {
+    const arena = createArenaApp({ catalog, catalogVersion: "test", databasePath: ":memory:" });
+    cleanup.push(() => arena.locals.arenaService.close());
+    const session = await (arena.locals.accountService as AccountService).register({ displayName: "TagChanger", password: "a secure local password" });
+    const change = () => request(arena).patch("/api/accounts/profile").set({ Authorization: `Bearer ${session.credential.token}` }).send({ tag: "#PPP2" });
+    for (let index = 0; index < 12; index += 1) await change().expect(200);
+    expect((await change().expect(429)).body.code).toBe("RATE_LIMITED");
   });
   it("names an account after the Clash Royale profile it tracks and ignores names typed in the browser", async () => {
     const arena = createArenaApp({ catalog, catalogVersion: "test", databasePath: ":memory:" });
@@ -372,14 +431,14 @@ describe("remembered player accounts", () => {
     const app = express();
     app.use(express.json());
     app.use(createAccountRouter(accounts, arena.locals.socialService as SocialService, { importPlayer }));
-    const session = accounts.register({ displayName: "TypedName", password: "a secure local password" });
+    const session = await accounts.register({ displayName: "TypedName", password: "a secure local password" });
     const bearer = { Authorization: `Bearer ${session.credential.token}` };
     const saved = await request(app).patch("/api/accounts/profile").set(bearer).send({ tag: "#P0LYQ" }).expect(200);
     expect(saved.body.account).toMatchObject({ tag: "#P0LYQ", displayName: "InGameName", username: "typedname" });
     expect(saved.body.collection.cards).toEqual([catalog[0]!.key]);
     const renamed = await request(arena).patch("/api/social/profile").set(bearer).send({ displayName: "Something rude", commandId: "rename" }).expect(200);
     expect(renamed.body.state.profile.displayName).toBe("InGameName");
-    expect(accounts.login({ username: "TypedName", password: "a secure local password" }).account.displayName).toBe("InGameName");
+    expect((await accounts.login({ username: "TypedName", password: "a secure local password" })).account.displayName).toBe("InGameName");
     const offline = await request(app).patch("/api/accounts/profile").set(bearer).send({ tag: "#9999" }).expect(200);
     expect(offline.body).toMatchObject({ account: { tag: "#9999", displayName: "InGameName" }, importError: "Clash Royale is unavailable." });
   });
@@ -410,7 +469,7 @@ describe("remembered player accounts", () => {
     const replay = await request(app).post("/api/accounts/google").set("Cookie", challengeCookie)
       .send({ credential: "valid", state: challenge.body.state }).expect(400);
     expect(replay.body).toMatchObject({ code: "GOOGLE_CHALLENGE_USED" });
-    const custom = (app.locals.accountService as AccountService).register({ displayName: "Custom Friend", password: "custom durable password" });
+    const custom = await (app.locals.accountService as AccountService).register({ displayName: "Custom Friend", password: "custom durable password" });
     challenge = await agent.post("/api/accounts/google/challenge").send({}).expect(200);
     nonce = challenge.body.nonce;
     await agent.post("/api/accounts/google").set({ Authorization: `Bearer ${custom.credential.token}` })
