@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "4113351c6db781d9d7a75ef2b04dbab253e05517",
+  "sourceRevision": "342f04ece3139b2bea5f0dbecbc127715551baa4",
   "assetPolicy": "neutral-placeholder-only",
   "files": [
     {
@@ -879,6 +879,18 @@
       "sha256": "be211bfacf2ad8e919279de81132894610c6f8d72f931f7ffe5b8099829af6e9"
     },
     {
+      "path": "docs/images/draft.gif",
+      "sha256": "15d8aefdb70cd69449320a2b14e8bb81f8c7507d1d007ddcf854da5f3aca1725"
+    },
+    {
+      "path": "docs/images/roulette.gif",
+      "sha256": "0059ab99044e861ea406f0aac87d64d244ac1a536708dcdf6c437ea2e7fd1dab"
+    },
+    {
+      "path": "docs/images/screens.webp",
+      "sha256": "a7e91525faecf85f7338a49f45b84bb746aea3b594c205cbdc3315402257833a"
+    },
+    {
       "path": "eslint.config.js",
       "sha256": "96c3632e489baa07362bed9cdb42cc72a7fa20b30a84909b869b15f238899ade"
     },
@@ -888,7 +900,7 @@
     },
     {
       "path": "NOTICE",
-      "sha256": "c0ddbb9ff42029cb79c3724df09b40df5f2fe5bfec901b9fa1430be0063c95bb"
+      "sha256": "0dde37d18d70206ab34ae7b7191c9e04968964cc3ea49724b4a13364fe33d224"
     },
     {
       "path": "package.json",
@@ -1040,7 +1052,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "c548d85707dcb700c9deebf5f496939593f4323ae39bb286f8ba807ad1c7de5c"
+      "sha256": "dfa9417e7a74edfd02aa4c706a879c0cf90bb6f2c460b1ce9443715eb9723560"
     },
     {
       "path": "scripts/build-sounds.mjs",

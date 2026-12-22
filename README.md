@@ -1,10 +1,20 @@
+<div align="center">
+
 # 👑 Draft Royale
 
 **Draft Clash Royale decks against your friends, with Evos, Heroes, and Champions.**
 
-Provides much-needed improvements to friendly battles. In-game drafts pull from a fixed card pool, exclude Champions and Evolutions, and leave you with no say over the rules. Draft Royale moves the draft to the browser: two players draft live from the full card pool, Evos/Heroes included, then each opens the finished deck in Clash Royale with one tap and plays an ordinary friendly battle.
+Free, in the browser, no sign-up. Send a friend a link, draft live, and open your deck in the game with one tap.
 
-**[Play it at draft-royale.com →](https://draft-royale.com)**
+<a href="https://draft-royale.com"><img alt="Play it at draft-royale.com" src="https://img.shields.io/badge/Play_it-draft--royale.com-ffc93c?style=for-the-badge&labelColor=0e1b2e" height="40"></a>
+
+<img src="docs/images/draft.gif" width="700" alt="Two phones drafting from one board of 36 cards. Each pick appears on both screens at once, and both players ban a card along the way.">
+
+<sub>Both sides of a real Mega draft with bans, sped up.</sub>
+
+</div>
+
+In-game drafts pull from a fixed card pool, exclude Champions and Evolutions, and leave you with no say over the rules. Draft Royale moves the draft to the browser: two players draft live from the full card pool, Evos/Heroes included, then each opens the finished deck in Clash Royale and plays an ordinary friendly battle.
 
 ## What you can do
 
@@ -17,6 +27,20 @@ Provides much-needed improvements to friendly battles. In-game drafts pull from 
 - **Deck and duel builder.** Filter and sort all the cards, or build four duel decks side by side with no card used twice.
 - **Roulette.** A slot machine that deals you a deck.
 - **Match records.** Game analytics for any player tag, no sign-up. The server keeps reading public battle logs, so history builds up: head-to-head rivalries, the cards and decks you lose to, tilt after a loss, time of day, trophy timeline.
+
+<div align="center">
+
+<img src="docs/images/screens.webp" width="880" alt="Three screens: choosing a board and a twist, Ultimate Champion decks, and four duel decks side by side">
+
+<sub>Pick a board and a twist · Decks by league · Four duel decks, no card used twice</sub>
+
+<br />
+
+<img src="docs/images/roulette.gif" width="320" alt="The deck roulette spinning like a slot machine and stopping on a full deck">
+
+<sub>Can't decide? Spin for a deck.</sub>
+
+</div>
 
 Draft Royale never touches the game. It builds a deck and hands Clash Royale a deck link; you pick the battle mode in the game yourself.
 
@@ -48,6 +72,6 @@ Check your changes with `pnpm lint`, `pnpm typecheck`, and `pnpm test`. With the
 
 ## What's not in this repository
 
-No Clash Royale card art, game UI art, or game fonts: every card shows a neutral placeholder, and the live site's artwork is not redistributed here. The live site's older battles (May and June 2026) are not included either. No player data, deployment configuration, or private project history either.
+No Clash Royale card art, game UI art, or game fonts: every card shows a neutral placeholder, and the live site's artwork files are not redistributed here. The screenshots above show the live site; the art in them belongs to Supercell. The live site's older battles (May and June 2026) are not included either. No player data, deployment configuration, or private project history either.
 
 [MIT license](LICENSE) for the original code. This material is unofficial and is not endorsed by Supercell; see [NOTICE](NOTICE) and Supercell's [Fan Content Policy](https://supercell.com/en/fan-content-policy/).
