@@ -27,6 +27,7 @@ const arenaApp = createArenaApp({ catalog: catalog.cards, catalogVersion: catalo
 const siteService = createSiteService({
   catalog: catalog.cards, root: repoRoot, ledger: process.env.DRAFT_ROYALE_LEDGER_PATH ?? path.join(path.dirname(databasePath), "ledger.sqlite"),
   apiToken, apiBaseUrl: process.env.CLASH_ROYALE_API_BASE_URL, profiles: path.join(path.dirname(databasePath), "profiles.sqlite"),
+  hiddenTags: (process.env.DRAFT_ROYALE_HIDDEN_TAGS ?? "").split(","),
 });
 const app = express();
 const trustLoopbackProxy = (address: string) => address === "127.0.0.1" || address === "::1" || address === "::ffff:127.0.0.1";

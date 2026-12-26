@@ -64,6 +64,7 @@ Drafting works with no configuration. Player pages, deck statistics and match re
 | `CLASH_ROYALE_API_BASE_URL` | Optional. Defaults to the [RoyaleAPI proxy](https://docs.royaleapi.com/proxy.html), which gives the token a fixed IP to allowlist. |
 | `GOOGLE_OAUTH_CLIENT_ID` | Optional. Shows Google sign-in. A public Web client ID; no client secret is used. |
 | `DRAFT_ROYALE_LEDGER_PATH` | Optional. The battle database the collector writes and the site reads. Deck statistics stay empty until the collector (`node apps/crawler/dist/index.js`) has run for a while. |
+| `DRAFT_ROYALE_HIDDEN_TAGS` | Optional. Comma-separated tags of players who asked for their page to be taken down. Their page and search result answer as if the player did not exist. |
 | `DRAFT_ROYALE_CLUB_TAGS` | Optional. Comma-separated tags of one friend group, written without `#`. The first account on each tag is befriended with the others. |
 
 Accounts are named after the Clash Royale profile they track, and friends belong to the account, never to the tag, so tracking someone's public tag shows you none of their friends. A public profile does not prove who owns a tag.

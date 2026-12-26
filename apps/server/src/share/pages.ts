@@ -22,6 +22,7 @@ const FIXED: Record<string, PageMeta> = {
   "/draft": page("/draft", "Draft with friends", "Mega, Triple, Classic, Ban, Steal and Sabotage drafts, live", "/og/draft.png"),
   "/mirror": page("/mirror", "Same-deck battle", "One deck, two players"),
   "/saved": page("/saved", "Saved decks", "Decks on this device"),
+  "/privacy": page("/privacy", "Privacy", "What the site keeps, and how to delete it"),
   "/me": page("/me", "Your player", "Decks for your levels, battles and rivals"),
 };
 const TABS = new Set(["decks", "battles", "rivals", "cards"]);

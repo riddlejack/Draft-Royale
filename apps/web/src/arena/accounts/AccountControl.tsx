@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { KeyRound, LogIn, LogOut } from "lucide-react";
+import { KeyRound, LogIn, LogOut, Trash2 } from "lucide-react";
 import { CopyButton, Sheet, toast } from "../../site/ui";
 import { rememberPlayer, setMe, useMe } from "../../site/me";
 import { clearSocialIdentity, readSocialIdentity, writeSocialIdentity } from "../socialClient";
 import { storage } from "../client";
 import {
-  AccountApiError, createGoogleChallenge, finishGoogleSignIn, forgetAccount, forgetAccountDevice, getAccountSession, getProviderConfig, loginAccount, logoutAccount,
+  AccountApiError, createGoogleChallenge, deleteAccount, finishGoogleSignIn, forgetAccount, forgetAccountDevice, getAccountSession, getProviderConfig, loginAccount, logoutAccount,
   onAccountChange, recoverAccount, registerAccount, rememberAccount, rememberedAccount, rotateAccountRecovery, updateAccountTag,
   type AccountSession, type ClubAccount, type ProviderConfig,
 } from "./accountClient";
@@ -150,15 +150,32 @@ function RecoverySheet({ code, onDone }: { code: string; onDone: () => void }) {
   return <Sheet title="Recovery code" onClose={() => undefined}><p className="dim">Resets your password. Shown once.</p><code className="acct-code">{code}</code><div className="row"><CopyButton text={code} /><button className="btn gold" style={{ flex: 1 }} onClick={onDone}>I saved it</button></div></Sheet>;
 }
 
+function DeleteSheet({ account, onClose, onDeleted }: { account: ClubAccount; onClose: () => void; onDeleted: () => void }) {
+  const [password, setPassword] = useState(""); const [pending, setPending] = useState(false); const [error, setError] = useState("");
+  const submit = async () => {
+    const token = tokenOf(); if (pending || !token) return;
+    setPending(true); setError("");
+    try { await deleteAccount(token, account.passwordEnabled ? password : undefined); onDeleted(); }
+    catch (failure) { setError(messageOf(failure, "Could not delete the account.")); setPending(false); }
+  };
+  return <Sheet title="Delete account?" onClose={onClose}><form className="stack" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+    <p className="dim">Erases your sign-in, friends and synced decks. This cannot be undone. Decks saved in this browser stay.</p>
+    {account.passwordEnabled && <label className="acct-field">Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required /></label>}
+    {error && <p className="small loss" role="alert">{error}</p>}
+    <div className="row"><button className="btn" type="button" style={{ flex: 1 }} onClick={onClose}>Keep it</button><button className="btn loss" style={{ flex: 1 }} disabled={pending}>{pending ? "Deleting" : "Delete account"}</button></div>
+  </form></Sheet>;
+}
+
 /** The account section of the Me page. An account only carries decks and friends between devices. */
 export function AccountPanel({ account, onSignIn }: { account: ClubAccount | null; onSignIn: () => void }) {
   const me = useMe(); const google = useProviders(); const token = tokenOf();
-  const [pending, setPending] = useState(false); const [error, setError] = useState(""); const [recovery, setRecovery] = useState(""); const [password, setPassword] = useState<string | null>(null);
+  const [pending, setPending] = useState(false); const [error, setError] = useState(""); const [recovery, setRecovery] = useState(""); const [password, setPassword] = useState<string | null>(null); const [deleting, setDeleting] = useState(false);
   const act = async (work: () => Promise<unknown>, fallback: string) => { setPending(true); setError(""); try { await work(); } catch (failure) { setError(messageOf(failure, fallback)); } finally { setPending(false); } };
   const linked = useCallback((session: AccountSession) => { applySession(session); toast("Google connected"); }, []);
+  const forgetHere = () => { clearSocialIdentity(); forgetAccountDevice(); storage.set("name", "Player"); forgetAccount(); };
   const signOut = () => act(async () => {
     try { if (token) await logoutAccount(token); } catch (failure) { if (!(failure instanceof AccountApiError && failure.status === 401)) throw failure; }
-    clearSocialIdentity(); forgetAccountDevice(); storage.set("name", "Player"); forgetAccount(); toast("Signed out");
+    forgetHere(); toast("Signed out");
   }, "Could not sign out. Try again.");
   if (!account) return <section className="panel acct-out"><div><h2 className="h2">Sync decks and friends</h2></div><button className="btn" onClick={onSignIn}><LogIn size={17} />Sign in</button></section>;
   return <section className="panel stack">
@@ -168,6 +185,8 @@ export function AccountPanel({ account, onSignIn }: { account: ClubAccount | nul
     {account.passwordEnabled && (password === null ? <button className="acct-link" onClick={() => setPassword("")}><KeyRound size={15} />New recovery code</button>
       : <form className="row" onSubmit={(event) => { event.preventDefault(); if (token) void act(async () => { const { recoveryCode } = await rotateAccountRecovery(token, password); setPassword(null); setRecovery(recoveryCode); }, "Could not make a new code."); }}><label className="acct-field" style={{ flex: 1 }}><input type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Password" aria-label="Password" autoComplete="current-password" autoFocus required /></label><button className="btn" disabled={pending}>Get code</button></form>)}
     {error && <p className="small loss" role="alert">{error}</p>}
+    <button className="acct-link" onClick={() => setDeleting(true)}><Trash2 size={15} />Delete account</button>
+    {deleting && <DeleteSheet account={account} onClose={() => setDeleting(false)} onDeleted={() => { setDeleting(false); forgetHere(); toast("Account deleted"); }} />}
     {recovery && <RecoverySheet code={recovery} onDone={() => setRecovery("")} />}
   </section>;
 }

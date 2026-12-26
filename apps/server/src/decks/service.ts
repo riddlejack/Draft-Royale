@@ -103,6 +103,15 @@ export function createDeckService(options: { databasePath: string; catalog: read
     if (row.owner_id !== ownerId) throw new DeckError(403, "Only the author can remove this deck.");
     db.prepare("DELETE FROM library_decks WHERE id=? AND owner_id=?").run(id, ownerId);
   };
-  return { list, listPublishedBy, save, remove, close: () => db.close() };
+  /** Erases everything one owner keeps here. */
+  const forget = (ownerId: string) => {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.prepare("DELETE FROM library_decks WHERE owner_id=?").run(ownerId);
+      db.prepare("DELETE FROM library_commands WHERE owner_id=?").run(ownerId);
+      db.exec("COMMIT");
+    } catch (error) { db.exec("ROLLBACK"); throw error; }
+  };
+  return { list, listPublishedBy, save, remove, forget, close: () => db.close() };
 }
 export type DeckService = ReturnType<typeof createDeckService>;

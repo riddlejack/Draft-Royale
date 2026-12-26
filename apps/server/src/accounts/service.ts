@@ -432,6 +432,29 @@ export function createAccountService(options: AccountServiceOptions) {
     }
     return { recoveryCode: createRecovery(profileId) };
   };
+  let removedListener: (profileId: string) => void = () => {};
+  /** Erases an account for good. Accounts with a password must give it, so a borrowed phone is not enough. */
+  const remove = async (profileId: string, input: unknown) => {
+    const body = input as Record<string, unknown> | null;
+    const row = rowForProfile(profileId);
+    if (!row) throw new AccountError(404, "Account not found.", "ACCOUNT_NOT_FOUND");
+    if (row.password_enabled) {
+      const password = typeof body?.password === "string" && body.password.length <= 128 ? body.password : "";
+      const hash = await hashPassword(password, row.salt || "invalid-account-salt");
+      const stored = Buffer.from(row.password_hash || "00".repeat(32), "hex");
+      if (stored.length !== hash.length || !timingSafeEqual(hash, stored) || rowForProfile(profileId)?.password_hash !== row.password_hash) {
+        throw new AccountError(401, "The password is incorrect.", "INVALID_CREDENTIALS");
+      }
+    }
+    // What others keep goes first: should that fail, the owner can still sign in and try again.
+    removedListener(profileId);
+    db.exec("BEGIN IMMEDIATE;");
+    try {
+      for (const table of ["account_sessions", "account_recovery", "account_providers", "account_reset_claims", "club_tag_owners", "club_accounts"]) db.prepare(`DELETE FROM ${table} WHERE profile_id=?`).run(profileId);
+      db.exec("COMMIT;");
+    } catch (error) { db.exec("ROLLBACK;"); throw error; }
+    options.social.deleteProfile(profileId);
+  };
   const clubTags = new Set((options.clubTags ?? []).flatMap((value) => {
     try { return [tagOf(value)].filter((tag): tag is string => tag !== null); } catch { return []; }
   }));
@@ -578,7 +601,7 @@ export function createAccountService(options: AccountServiceOptions) {
 
   return {
     login, register, recover, rotateRecovery, logout, forProfile, sessionFor, touchSession, updateTag, setPlayerName, saveCollection,
-    createGoogleChallenge, googleLogin,
+    createGoogleChallenge, googleLogin, remove,
     providerConfig: () => ({
       google: googleClientId ? { enabled: true, clientId: googleClientId } : { enabled: false },
       apple: { enabled: false, reason: "Apple web sign-in requires typically paid Apple Developer Program access plus an associated Apple-platform App ID and Services ID." },
@@ -588,6 +611,8 @@ export function createAccountService(options: AccountServiceOptions) {
       .map((row): TrackedAccount => ({ profileId: row.profile_id, displayName: row.display_name, tag: row.tag })),
     /** Called with an account's tag and name whenever either changes; null once it tracks no tag. */
     onTrackedAccountChange: (listener: (profileId: string, account: TrackedAccount | null) => void) => { trackedAccountListener = listener; },
+    /** Called just before an account is erased, so other services can erase what they keep for it. */
+    onAccountRemoved: (listener: (profileId: string) => void) => { removedListener = listener; },
     close: () => db.close(),
   };
 }

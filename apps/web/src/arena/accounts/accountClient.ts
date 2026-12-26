@@ -94,6 +94,7 @@ export const registerAccount = (displayName: string, password: string, resetCode
 export const recoverAccount = (username: string, recoveryCode: string, newPassword: string) => accountRequest<AccountSession>("/recover", { body: { username, recoveryCode, newPassword } });
 export const rotateAccountRecovery = (token: string, password: string) => accountRequest<{ recoveryCode: string }>("/recovery/rotate", { body: { password }, token });
 export const logoutAccount = (token: string) => accountRequest<{ ok: true }>("/logout", { body: {}, token });
+export const deleteAccount = (token: string, password?: string) => accountRequest<{ ok: true }>("/delete", { body: { password }, token });
 export const updateAccountTag = (token: string, tag: string | null) => accountRequest<{ account: ClubAccount; collection?: ArenaCollection; importError?: string }>("/profile", { method: "PATCH", body: { tag }, token });
 export const createGoogleChallenge = () => accountRequest<{ state: string; nonce: string; expiresAt: string }>("/google/challenge", { body: {} });
 export const finishGoogleSignIn = (credential: string, state: string, token?: string) => accountRequest<AccountSession>("/google", {
