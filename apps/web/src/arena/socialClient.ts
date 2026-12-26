@@ -146,7 +146,7 @@ const friendlyMessage = (status: number, code: string | undefined, fallback: str
   }
 };
 
-async function socialRequest<T>(path: string, options: { method?: "GET" | "POST" | "PATCH"; body?: unknown; credential?: StoredSocialIdentity } = {}): Promise<T> {
+async function socialRequest<T>(path: string, options: { method?: "GET" | "POST" | "PATCH"; body?: unknown; credential?: StoredSocialIdentity; /** Sent even if the page is closing. */ keepalive?: boolean } = {}): Promise<T> {
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 15_000);
   try {
@@ -157,7 +157,7 @@ async function socialRequest<T>(path: string, options: { method?: "GET" | "POST"
         ...(options.credential ? { Authorization: `Bearer ${options.credential.token}` } : {}),
       },
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
-      signal: controller.signal,
+      signal: controller.signal, keepalive: options.keepalive,
     });
     let parsed: unknown;
     try { parsed = await response.json(); }
@@ -198,7 +198,13 @@ const credentialOf = (identity: StoredSocialIdentity): SocialCredential => {
 };
 
 export const createSocialProfile = (input: CreateSocialProfileInput) => retryMutation(async () => requireShape(await socialRequest<unknown>("/profiles", { body: input }), isProfileResponse, "profile"));
-export const getSocialState = async (identity: StoredSocialIdentity) => requireShape(await socialRequest<unknown>("/state", { credential: credentialOf(identity) }), isStateResponse, "state").state;
+/** One open page and what it is doing, which is what friends see. */
+export interface SocialPage { page: string; is: "online" | "drafting" | "away" }
+const pageQuery = (page: SocialPage) => `?page=${encodeURIComponent(page.page)}&is=${page.is}`;
+export const getSocialState = async (identity: StoredSocialIdentity, page?: SocialPage) => requireShape(await socialRequest<unknown>(`/state${page ? pageQuery(page) : ""}`, { credential: credentialOf(identity), keepalive: page?.is === "away" }), isStateResponse, "state").state;
+/** A live connection that brings the state now and each time it changes. */
+export const openSocialEvents = (identity: StoredSocialIdentity, page: SocialPage, signal: AbortSignal) => fetch(`/api/social/events${pageQuery(page)}`, { headers: { Authorization: `Bearer ${identity.token}`, Accept: "text/event-stream" }, signal });
+export const parseSocialEvent = (data: string) => requireShape(JSON.parse(data), isStateResponse, "state").state;
 export const updateSocialProfile = (identity: StoredSocialIdentity, input: UpdateSocialProfileInput) => retryMutation(async () => requireShape(await socialRequest<unknown>("/profile", { method: "PATCH", body: input, credential: credentialOf(identity) }), isStateResponse, "profile"));
 export const createSocialFriendLink = (identity: StoredSocialIdentity, input: CreateFriendLinkInput) => retryMutation(async () => requireShape(await socialRequest<unknown>("/friend-links", { body: input, credential: credentialOf(identity) }), isFriendLinkResponse, "friend link"));
 export const acceptSocialFriendLink = (identity: StoredSocialIdentity, input: AcceptFriendLinkInput) => retryMutation(async () => requireShape(await socialRequest<unknown>("/friend-links/accept", { body: input, credential: credentialOf(identity) }), isFriendResponse, "friend"));

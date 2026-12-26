@@ -11,12 +11,14 @@ import type {
   SocialFriendLink,
   SocialInvite,
   SocialInviteSessionResponse,
+  SocialPresence,
   SocialProfile,
   SocialProfileResponse,
   SocialSessionResponse,
   SocialState,
 } from "@draft-royale/shared";
 import type { ArenaService } from "../arena/service.js";
+import { createPresence } from "./presence.js";
 
 export const SOCIAL_FRIEND_LINK_TTL_MS = 7 * 24 * 60 * 60 * 1_000;
 export const SOCIAL_INVITE_TTL_MS = 15 * 60 * 1_000;
@@ -25,6 +27,7 @@ const acceptedInviteRetentionMs = 7 * 24 * 60 * 60 * 1_000;
 const maxFriends = 100;
 const maxActiveFriendLinks = 10;
 const maxPendingInvites = 20;
+const maxStreams = 12;
 
 type ArenaSocialBridge = ArenaService & {
   normalizeSettings(input: unknown): ArenaSettings;
@@ -50,7 +53,11 @@ interface FriendRow {
   id: string;
   display_name: string;
   created_at: number;
+  seen_at?: number | null;
 }
+
+/** One open browser page, as it describes itself. */
+export interface SocialPageInput { page: unknown; is: unknown }
 
 interface FriendLinkRow {
   id: string;
@@ -100,6 +107,10 @@ export interface SocialService {
   createProfile(input: { displayName: unknown; credentialToken?: unknown }, admit?: () => void): SocialProfileResponse & { created: boolean };
   authenticate(token: string): AuthenticatedSocialProfile;
   getState(auth: AuthenticatedSocialProfile): SocialState;
+  /** Notes that one of this profile's pages is open and what it is doing. Friends see it. */
+  here(auth: AuthenticatedSocialProfile, page: SocialPageInput): void;
+  /** Sends the state now and whenever something in it changes, and counts the page as open until the returned function is called. */
+  subscribe(auth: AuthenticatedSocialProfile, page: SocialPageInput, send: (state: SocialState) => void, end: () => void): () => void;
   updateProfile(auth: AuthenticatedSocialProfile, input: { displayName: unknown; commandId: unknown }): SocialState;
   createFriendLink(auth: AuthenticatedSocialProfile, input: { commandId: unknown }): SocialFriendLink;
   acceptFriendLink(auth: AuthenticatedSocialProfile, input: { token: unknown; commandId: unknown }): { friend: SocialFriend; state: SocialState };
@@ -247,6 +258,11 @@ export const createSocialService = (options: SocialServiceOptions): SocialServic
       PRIMARY KEY (profile_id, command_id),
       FOREIGN KEY (profile_id) REFERENCES social_profiles(id) ON DELETE CASCADE
     );
+    CREATE TABLE IF NOT EXISTS social_last_seen (
+      profile_id TEXT PRIMARY KEY,
+      seen_at INTEGER NOT NULL,
+      FOREIGN KEY (profile_id) REFERENCES social_profiles(id) ON DELETE CASCADE
+    );
     CREATE INDEX IF NOT EXISTS social_invites_recipient ON social_invites(recipient_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS social_invites_sender ON social_invites(sender_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS social_invites_expiry ON social_invites(status, expires_at);
@@ -259,6 +275,32 @@ export const createSocialService = (options: SocialServiceOptions): SocialServic
   };
   const makeToken = () => Buffer.from(random(32)).toString("base64url");
   const makeId = (prefix: string) => `${prefix}_${Buffer.from(random(16)).toString("base64url")}`;
+
+  // Pages with a live connection. Changes made in one go are sent once, after the request that made them.
+  const streams = new Map<string, Set<{ auth: AuthenticatedSocialProfile; send: (state: SocialState) => void; end: () => void }>>();
+  const changed = new Set<string>();
+  const tell = (...profileIds: string[]) => {
+    const waiting = changed.size > 0;
+    for (const id of profileIds) if (streams.has(id)) changed.add(id);
+    if (waiting || !changed.size) return;
+    setImmediate(() => {
+      const ids = [...changed]; changed.clear();
+      if (closed) return;
+      for (const id of ids) for (const stream of [...streams.get(id) ?? []]) {
+        // Checked again each time, so a page that has been signed out hears nothing more.
+        try { stream.send(getState(authenticate(stream.auth.token))); } catch { streams.get(id)?.delete(stream); stream.end(); }
+      }
+    });
+  };
+  const friendIds = (profileId: string) => (db.prepare("SELECT profile_low, profile_high FROM social_friendships WHERE profile_low = ? OR profile_high = ?").all(profileId, profileId) as unknown as { profile_low: string; profile_high: string }[])
+    .map((row) => row.profile_low === profileId ? row.profile_high : row.profile_low);
+  const saveSeen = (profileId: string, seenAt: number) => { db.prepare("INSERT INTO social_last_seen(profile_id, seen_at) SELECT id, ? FROM social_profiles WHERE id = ? ON CONFLICT(profile_id) DO UPDATE SET seen_at = excluded.seen_at").run(seenAt, profileId); };
+  const presence = createPresence({ now, onGone: saveSeen, onChange: (profileId) => tell(...friendIds(profileId)) });
+  const pageOf = (input: SocialPageInput) => {
+    if (typeof input.page !== "string" || !/^[\w-]{1,40}$/.test(input.page)) throw new SocialError(400, "page is required", "INVALID_INPUT");
+    if (!["online", "drafting", "away"].includes(String(input.is))) throw new SocialError(400, "is must be online, drafting or away", "INVALID_INPUT");
+    return { id: input.page, is: input.is as Exclude<SocialPresence, "offline"> };
+  };
 
   const transaction = <T>(operation: () => T): T => {
     db.exec("BEGIN IMMEDIATE");
@@ -327,14 +369,20 @@ export const createSocialService = (options: SocialServiceOptions): SocialServic
     };
   };
 
+  const projectFriend = (row: FriendRow): SocialFriend => {
+    const is = presence.of(row.id);
+    return { id: row.id, displayName: row.display_name, since: row.created_at, presence: is, seenAt: is === "offline" ? row.seen_at ?? null : null };
+  };
+
   const getState = (auth: AuthenticatedSocialProfile): SocialState => {
     ensureOpen();
     expirePending();
     const current = profileRow(auth.profile.id);
     const friends = db.prepare(`
-      SELECT p.id, p.display_name, f.created_at
+      SELECT p.id, p.display_name, f.created_at, s.seen_at
       FROM social_friendships f
       JOIN social_profiles p ON p.id = CASE WHEN f.profile_low = ? THEN f.profile_high ELSE f.profile_low END
+      LEFT JOIN social_last_seen s ON s.profile_id = p.id
       WHERE f.profile_low = ? OR f.profile_high = ?
       ORDER BY lower(p.display_name), p.id
     `).all(current.id, current.id, current.id) as unknown as FriendRow[];
@@ -347,10 +395,32 @@ export const createSocialService = (options: SocialServiceOptions): SocialServic
       .all(current.id, acceptedCutoff, cutoff) as unknown as InviteRow[];
     return {
       profile: profileFromRow(current),
-      friends: friends.map((friend) => ({ id: friend.id, displayName: friend.display_name, since: friend.created_at })),
+      friends: friends.map(projectFriend),
       incomingInvites: incoming.map((invite) => projectInvite(invite, current.id)),
       outgoingInvites: outgoing.map((invite) => projectInvite(invite, current.id)),
       serverNow: now(),
+    };
+  };
+
+  const here = (auth: AuthenticatedSocialProfile, input: SocialPageInput) => {
+    ensureOpen();
+    const page = pageOf(input);
+    presence.mark(auth.profile.id, page.id, page.is);
+  };
+
+  const subscribe = (auth: AuthenticatedSocialProfile, input: SocialPageInput, send: (state: SocialState) => void, end: () => void) => {
+    ensureOpen();
+    const page = pageOf(input); const id = auth.profile.id;
+    const mine = streams.get(id) ?? new Set(); streams.set(id, mine);
+    if (mine.size >= maxStreams) { const oldest = mine.values().next().value!; mine.delete(oldest); oldest.end(); }
+    const leave = presence.connect(id, page.id, page.is);
+    const stream = { auth, send, end };
+    mine.add(stream);
+    send(getState(auth));
+    return () => {
+      mine.delete(stream);
+      if (!mine.size && streams.get(id) === mine) streams.delete(id);
+      if (!closed) leave();
     };
   };
 
@@ -442,10 +512,14 @@ export const createSocialService = (options: SocialServiceOptions): SocialServic
       db.prepare("UPDATE social_invites SET sender_name = ? WHERE sender_id = ?").run(name, profileId);
       db.prepare("UPDATE social_invites SET recipient_name = ? WHERE recipient_id = ?").run(name, profileId);
     });
+    tell(profileId, ...friendIds(profileId));
   };
   const deleteProfile = (profileId: string) => {
     ensureOpen();
+    const friends = friendIds(profileId);
     db.prepare("DELETE FROM social_profiles WHERE id = ?").run(profileId);
+    presence.forget(profileId);
+    tell(profileId, ...friends);
   };
   const ensureFriendship = (leftProfileId: string, rightProfileId: string) => {
     ensureOpen();
@@ -453,7 +527,9 @@ export const createSocialService = (options: SocialServiceOptions): SocialServic
     profileRow(leftProfileId);
     profileRow(rightProfileId);
     const [low, high] = canonicalFriendIds(leftProfileId, rightProfileId);
-    return db.prepare("INSERT OR IGNORE INTO social_friendships(profile_low, profile_high, created_at) VALUES(?,?,?)").run(low, high, now()).changes === 1;
+    const added = db.prepare("INSERT OR IGNORE INTO social_friendships(profile_low, profile_high, created_at) VALUES(?,?,?)").run(low, high, now()).changes === 1;
+    if (added) tell(low, high);
+    return added;
   };
 
   const updateProfile = (auth: AuthenticatedSocialProfile, input: { displayName: unknown; commandId: unknown }) => {
@@ -467,6 +543,7 @@ export const createSocialService = (options: SocialServiceOptions): SocialServic
       db.prepare("UPDATE social_profiles SET display_name = ?, updated_at = ? WHERE id = ?").run(displayName, now(), auth.profile.id);
       recordCommand(auth.profile.id, commandId, action, hash, auth.profile.id);
     });
+    tell(auth.profile.id, ...friendIds(auth.profile.id));
     return getState(auth);
   };
 
@@ -530,7 +607,8 @@ export const createSocialService = (options: SocialServiceOptions): SocialServic
       recordCommand(auth.profile.id, commandId, action, hash, friend.id);
       return { friend, since };
     });
-    return { friend: { id: accepted.friend.id, displayName: accepted.friend.display_name, since: accepted.since }, state: getState(auth) };
+    tell(auth.profile.id, accepted.friend.id);
+    return { friend: projectFriend({ id: accepted.friend.id, display_name: accepted.friend.display_name, created_at: accepted.since }), state: getState(auth) };
   };
 
   const removeFriend = (auth: AuthenticatedSocialProfile, rawFriendId: unknown, input: { commandId: unknown }) => {
@@ -550,6 +628,7 @@ export const createSocialService = (options: SocialServiceOptions): SocialServic
         .run(now(), auth.profile.id, friendId, friendId, auth.profile.id);
       recordCommand(auth.profile.id, commandId, action, hash, friendId);
     });
+    tell(auth.profile.id, friendId);
     return getState(auth);
   };
 
@@ -590,6 +669,7 @@ export const createSocialService = (options: SocialServiceOptions): SocialServic
       return id;
     });
     const invite = projectInvite(inviteRow(resolvedId), auth.profile.id);
+    tell(auth.profile.id, friendId);
     return { invite, state: getState(auth) };
   };
 
@@ -660,6 +740,7 @@ export const createSocialService = (options: SocialServiceOptions): SocialServic
       recordCommand(auth.profile.id, commandId, action, hash, row.id);
     });
     row = inviteRow(row.id);
+    tell(row.sender_id, row.recipient_id);
     const session: ArenaSessionResponse = { credential: { roomId: room.roomId, seat: "b", token: guestToken }, room: room.guestRoom };
     return { invite: projectInvite(row, auth.profile.id), state: getState(auth), session };
   };
@@ -684,6 +765,7 @@ export const createSocialService = (options: SocialServiceOptions): SocialServic
       return row.id;
     });
     const updated = inviteRow(resolvedId);
+    tell(updated.sender_id, updated.recipient_id);
     return { invite: projectInvite(updated, auth.profile.id), state: getState(auth) };
   };
 
@@ -695,7 +777,12 @@ export const createSocialService = (options: SocialServiceOptions): SocialServic
 
   const close = () => {
     if (closed) return;
+    // Whoever is here now was last seen now; their pages report in again after a restart.
+    for (const person of presence.everyone()) saveSeen(person.profileId, person.seenAt);
+    presence.close();
     closed = true;
+    for (const all of streams.values()) for (const stream of [...all]) stream.end();
+    streams.clear();
     db.close();
   };
 
@@ -711,6 +798,8 @@ export const createSocialService = (options: SocialServiceOptions): SocialServic
     ensureFriendship,
     deleteProfile,
     getState,
+    here,
+    subscribe,
     updateProfile,
     createFriendLink,
     acceptFriendLink,

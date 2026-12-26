@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "342f04ece3139b2bea5f0dbecbc127715551baa4",
+  "sourceRevision": "e652fc53856cfe8fa2be6fd649502c0ebea2a4c7",
   "assetPolicy": "neutral-placeholder-only",
   "files": [
     {
@@ -307,12 +307,20 @@
       "sha256": "ce16996ea6b918eeda829652d3b8a6540be8831da29a5d5d409bf4a4ce4c06bd"
     },
     {
+      "path": "apps/server/src/social/presence.test.ts",
+      "sha256": "6e4d279b0d412df5c475c9b4a556be0791bc6e79399853b29ed9689c24ecb588"
+    },
+    {
+      "path": "apps/server/src/social/presence.ts",
+      "sha256": "101ca4dccd7de0b5897ee8a4a871add901f19d0a1e08bcf64a57243e30356525"
+    },
+    {
       "path": "apps/server/src/social/router.ts",
-      "sha256": "d19a24e9d45bd53b1411750089675ab2326ada31fb5996ea88e3e57ceeb76a25"
+      "sha256": "1292408523c50988bcda26e8b264ae4067f3f56f081c1ee36a17f17970b6d265"
     },
     {
       "path": "apps/server/src/social/service.ts",
-      "sha256": "778f1ceba8fd0d4c40f1b8215f6eaf1baf705d5340ac949bd56623d362c186ff"
+      "sha256": "37126d89c433feb3b995937d1d2b452ac3ea8f1192b489c7081383b02125fe2f"
     },
     {
       "path": "apps/server/src/social/social.test.ts",
@@ -420,11 +428,11 @@
     },
     {
       "path": "apps/web/src/arena/arena.css",
-      "sha256": "5c038bc879a346f6a11409c0ae041b8995043e4cf0f16d1ce9cffdd8f536c3f8"
+      "sha256": "a8af14beb4341e724d46b086960d4c1fbea34e5cc26f6bb3e58cca55061dfd2e"
     },
     {
       "path": "apps/web/src/arena/ArenaApp.tsx",
-      "sha256": "8e3e65a156822c18d3c88184e85bd040daf7b329253295ca04a659f35c0db379"
+      "sha256": "28d50f5148109247c4c59688a2aadbaf62175cec5efeb4a099191f28b29f422d"
     },
     {
       "path": "apps/web/src/arena/client.test.ts",
@@ -496,7 +504,7 @@
     },
     {
       "path": "apps/web/src/arena/components/useArenaRoom.ts",
-      "sha256": "d29001e0ca49e000bf5a289465f7edfe10807441a5e27766bbc78bf5b7bf6e21"
+      "sha256": "b3b3c3079013c3599d566e8e8b3678911726791d0de22b352f865ee41892e444"
     },
     {
       "path": "apps/web/src/arena/decks/deckApi.ts",
@@ -579,16 +587,20 @@
       "sha256": "c2d170011faca1ebd6b185906e19261741b53d3cccfc29c60784fb00d74b0e70"
     },
     {
-      "path": "apps/web/src/arena/socialClient.ts",
-      "sha256": "c4db651de7e5ecff3649315b75910d1ced55e05fd8705692a6e65baf5449e69a"
+      "path": "apps/web/src/arena/setup.ts",
+      "sha256": "a87d4ec91042bdf5eeedf65491ce4f06ba314256ea39eed2a4dc1359e8d7b03f"
     },
     {
-      "path": "apps/web/src/arena/SocialPanel.tsx",
-      "sha256": "90ad7d47955224b4ed5222d53f474e7f1a45ae3787328143b2e9defe2cbc3dd5"
+      "path": "apps/web/src/arena/socialClient.ts",
+      "sha256": "4a0549d417b5f802ed8dd94636f5f9ea106b3e74a0cf336151e1db37159f15a2"
+    },
+    {
+      "path": "apps/web/src/arena/stream.ts",
+      "sha256": "8b2da5cc8693aa1f6f321fdee636cc73a6fa7808c0cf784be6b041584209af75"
     },
     {
       "path": "apps/web/src/arena/useSocial.ts",
-      "sha256": "7f2af33b222154e16ad2fea216e72791d47547bafae9daa8603fc9befac67a72"
+      "sha256": "a3132665ebc9de8974f19026261d1f3d8ce86e14b9a24ae78c5b0d23a8220ed3"
     },
     {
       "path": "apps/web/src/lib/sound.test.ts",
@@ -596,7 +608,7 @@
     },
     {
       "path": "apps/web/src/lib/sound.ts",
-      "sha256": "36e12a42bedfa8e49046f3cc6e14bad7ad6949f7b124fc1c5ebd41f478cd4c3c"
+      "sha256": "4640f945fd6aeb28e550719fd6a045cc2ddf5aa4f3813748ef611dff710c2a48"
     },
     {
       "path": "apps/web/src/main.tsx",
@@ -612,7 +624,7 @@
     },
     {
       "path": "apps/web/src/site/App.tsx",
-      "sha256": "dcebd2b0b4e131a54f47487d6b8e4002f4af65e3ae2b5d752bbd2662c1553ce4"
+      "sha256": "4d37bcce28acccb2875e010372189e0afa21614b976d1dfe352caf07d7072123"
     },
     {
       "path": "apps/web/src/site/boot.ts",
@@ -661,6 +673,34 @@
     {
       "path": "apps/web/src/site/find-player.ts",
       "sha256": "fb55c7dee7cc6a435fce3870aaef3edd12c1e9568aa237f9f8cb7c45326c1177"
+    },
+    {
+      "path": "apps/web/src/site/friends/friends.css",
+      "sha256": "c052c0633bc3735ecc5dd01d34014a6ff279a17552d60e658143b746d3404dbe"
+    },
+    {
+      "path": "apps/web/src/site/friends/friends.test.ts",
+      "sha256": "636160140e176650167d7b9fec591f53f4090826c73e3b89146bce867fa48fcb"
+    },
+    {
+      "path": "apps/web/src/site/friends/Friends.tsx",
+      "sha256": "05e201a91e11fd641acbcdbc2341b3d9a2f6c1f7d2fd29d1ddd67e1ec0a09476"
+    },
+    {
+      "path": "apps/web/src/site/friends/Hub.tsx",
+      "sha256": "463978f8e1e8b04be242ab91fd615a3fc3244d450fbf6941329e7dfb3bf7f0c7"
+    },
+    {
+      "path": "apps/web/src/site/friends/link.ts",
+      "sha256": "e4d99f4511877c3c449feadfadb3dd681be881514711ae405dbd9930f897614e"
+    },
+    {
+      "path": "apps/web/src/site/friends/List.tsx",
+      "sha256": "56c7c363f0e08cdc13835fb587129bc44616bcfc8648e444c8eb1a8ffed43eec"
+    },
+    {
+      "path": "apps/web/src/site/friends/store.ts",
+      "sha256": "b7ffc8f2044a49f5e641ad35b91b1097f112a57b0472d674d7e25854b8d19394"
     },
     {
       "path": "apps/web/src/site/me.test.ts",
@@ -756,11 +796,11 @@
     },
     {
       "path": "apps/web/src/site/pages/me.css",
-      "sha256": "c0cdaf1d171543bb333a5f74604a8f6dcbe95eae79f360a1746663bf4fcc15b3"
+      "sha256": "2b1eb38fda8e26a26aa9a0f706bb6896d0c775883ebafd590143e9dc8044b359"
     },
     {
       "path": "apps/web/src/site/pages/MePage.tsx",
-      "sha256": "2214e0ffa9a89a05b981ee3dd3551068233bf9e15f51402f9460946334bd22a3"
+      "sha256": "3f6401ec04d71f8dce5b56629cd780fa67ce19f7a1192882e67643f4c8ecf982"
     },
     {
       "path": "apps/web/src/site/pages/MirrorPage.tsx",
@@ -828,7 +868,7 @@
     },
     {
       "path": "apps/web/src/site/site.css",
-      "sha256": "25a8acdd2a03121946c123f91e795ff1d9b23d0875596e05a83c5eb39ca7856b"
+      "sha256": "e851b36c46027c74dc53d91812481b9c9c4f1f0ae42eb92a6211584c321e33bf"
     },
     {
       "path": "apps/web/src/site/styles.test.ts",
@@ -1020,7 +1060,7 @@
     },
     {
       "path": "packages/shared/src/social.ts",
-      "sha256": "cdb6efc91bd335b9c38097788e373130c07bb4c792811cc57c9d816f6cbe35a6"
+      "sha256": "013737de9f1d284fea1f2af43f4c1c784b7f3ffb69fdc5439d48d16a17df0b16"
     },
     {
       "path": "packages/shared/src/tracker.ts",
@@ -1052,7 +1092,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "dfa9417e7a74edfd02aa4c706a879c0cf90bb6f2c460b1ce9443715eb9723560"
+      "sha256": "7efd207d5b2e7d762da280e9348a85c9c56c6e6d2b014db0e4c097fcbe8ff6ec"
     },
     {
       "path": "scripts/build-sounds.mjs",

@@ -1,0 +1,19 @@
+/* Friends: the list, and invites that arrive on any page. */
+@layer pages {
+  .friend-list { margin: 0; padding: 0; list-style: none; } .friend-list > li, .here-now > div, .friend-add { display: flex; align-items: center; gap: 10px; min-height: 62px; } .friend-list > li + li { border-top: 1px solid var(--line); }
+  .friend-add strong { flex: 1; }
+  .friend-who { flex: 1; min-width: 0; display: grid; } .friend-who strong { display: block; font-size: 16px; } .friend-who small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 700; color: var(--faint); } .friend-who small.is-live { color: #7cebab; }
+  .friend-face { position: relative; flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: #ffffff1a; font: 400 17px/1 var(--display); }
+  .friend-face::after { position: absolute; right: -1px; bottom: -1px; width: 13px; height: 13px; border-radius: 50%; border: 3px solid var(--panel); box-sizing: content-box; }
+  .is-online-now::after { content: ''; background: var(--win); } .is-drafting-now::after { content: ''; background: var(--gold); } .is-away-now::after { content: ''; background: #7f94ad; } .is-offline-now { opacity: .55; }
+  .friend-drop { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 10px; color: var(--faint) !important; cursor: pointer; } .friend-drop:hover { color: var(--text) !important; background: #ffffff14 !important; }
+  .friend-setup { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; color: var(--dim) !important; font-size: 13px; } .friend-setup b { color: var(--text); }
+  .here-now { display: grid; gap: 0 24px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); padding: 2px 16px; border-radius: 16px; background: #0a142266; border: 1px solid var(--line); }
+
+  .calls { position: fixed; z-index: 58; right: 16px; top: calc(var(--nav-h) + 12px + env(safe-area-inset-top)); width: min(400px, calc(100% - 32px)); display: grid; gap: 10px; }
+  .call { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 14px; border-radius: 18px; background: linear-gradient(160deg, #24568a, #173457); border: 2px solid var(--gold); box-shadow: 0 0 0 4px #ffc93c26, 0 18px 44px #000a; animation: call-in .42s var(--ease) both; } @keyframes call-in { from { opacity: 0; transform: translateY(-26px) scale(.96); } }
+  .call-text { display: grid; min-width: 0; line-height: 1.3; } .call-text strong { font: 400 19px/1.25 var(--display); } .call-text span { font-weight: 800; } .call-text small { font-size: 13px; font-weight: 700; color: #c5d6ea; }
+  .call-art { display: flex; } .call-art img { width: 46px; filter: drop-shadow(0 3px 4px #0007); } .call-art img:first-child { transform: rotate(-7deg); } .call-art img + img { margin-left: -14px; transform: rotate(7deg) translateY(2px); }
+  .call-go { grid-column: 1 / -1; display: flex; gap: 10px; } .call-go .gold { flex: 1; }
+}
+@media (max-width: 720px) { .calls { inset-inline: 10px !important; top: calc(8px + env(safe-area-inset-top)) !important; width: auto !important; } .friend-rivalry { display: none !important; } }

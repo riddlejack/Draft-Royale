@@ -46,7 +46,25 @@ export const createSocialRouter = (service: SocialService): Router => {
     const { created, ...payload } = result;
     response.status(created ? 201 : 200).json(payload);
   }));
-  router.get("/api/social/state", authenticated((auth, _request, response) => response.json({ state: service.getState(auth) })));
+  const pageFrom = (request: Request) => ({ page: request.query.page, is: request.query.is });
+  router.get("/api/social/state", authenticated((auth, request, response) => {
+    if (request.query.page !== undefined) service.here(auth, pageFrom(request));
+    response.json({ state: service.getState(auth) });
+  }));
+  router.get("/api/social/events", authenticated((auth, request, response) => {
+    const page = pageFrom(request); let opened = false;
+    const write = (text: string) => { if (!response.writableEnded && !response.destroyed) response.write(text); };
+    const leave = service.subscribe(auth, page, (state) => {
+      if (!opened) {
+        opened = true;
+        response.status(200).set({ "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" });
+        response.flushHeaders();
+      }
+      write(`event: social\ndata: ${JSON.stringify({ state })}\n\n`);
+    }, () => response.end());
+    const heartbeat = setInterval(() => write(": heartbeat\n\n"), 15_000); heartbeat.unref?.();
+    response.once("close", () => { clearInterval(heartbeat); leave(); });
+  }));
   router.patch("/api/social/profile", authenticated((auth, request, response) => response.json({ state: service.updateProfile(auth, request.body ?? {}) })));
 
   router.post("/api/social/friend-links", authenticated((auth, request, response) => response.status(201).json({ friendLink: service.createFriendLink(auth, request.body ?? {}) })));

@@ -22,7 +22,7 @@ In-game drafts pull from a fixed card pool, exclude Champions and Evolutions, an
 - **Evos, Heroes, and Champions.** Pick a card's form as you draft it, and the deck fills the game's special slots correctly.
 - **Your rules.** Filter the pool by elixir cost, rarity, card type, or family, or include and exclude cards by hand. Set a timer per pick or for the whole draft. Add the Mirror card.
 - **Your cards.** Enter your player tag & the drafts will only include cards both players have unlocked.
-- **Friends.** Add a friend with a one-time link, challenge them, and rematch from the same room. Or skip accounts and send anyone a room code.
+- **Friends.** See who's online and invite them in one tap. The invite pops up on whatever page they're on. Add a friend with a one-time link, rematch from the same room, or skip accounts and send anyone a room code.
 - **Decks.** Popular decks for every current mode, by league and trophy range, ranked by your own card levels if you add your tag. Same-deck battles hand both players the identical deck in the same order.
 - **Deck and duel builder.** Filter and sort all the cards, or build four duel decks side by side with no card used twice.
 - **Roulette.** A slot machine that deals you a deck.

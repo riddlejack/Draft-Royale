@@ -1,18 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
 import { Bookmark, ChevronRight, Dices, History, Layers, Pencil, Swords, UserPlus, Users, X } from "lucide-react";
-import { DEFAULT_ARENA_SETTINGS, type ArenaCollection, type ArenaSettings, type PlayerPage, type SocialFriend } from "@draft-royale/shared";
+import type { PlayerPage } from "@draft-royale/shared";
 import { AccountPanel, SignInSheet, useAccount } from "../../arena/accounts/AccountControl";
 import { deviceHasAccount } from "../../arena/accounts/accountClient";
-import { importArenaCollection, storage } from "../../arena/client";
-import { modeTitle } from "../../arena/components/rules";
+import { storage } from "../../arena/client";
 import { useSavedDecks } from "../../arena/decks/savedDecks";
 import { readSocialIdentity } from "../../arena/socialClient";
-import { useSocial } from "../../arena/useSocial";
 import { useApi } from "../api";
+import { FriendList } from "../friends/List";
+import { openFriends, useFriends } from "../friends/store";
 import { rememberPlayer, setMe, useMe, useRecentPlayers, type Me } from "../me";
 import { claimPlayer } from "../mine";
-import { Link, navigate, tagPath } from "../router";
-import { compact, Empty, PlayerSearch, Sheet, Skeleton, toast } from "../ui";
+import { Link, tagPath } from "../router";
+import { compact, Empty, PlayerSearch, Sheet, Skeleton } from "../ui";
 import "./me.css";
 
 export default function MePage() {
@@ -22,12 +22,11 @@ export default function MePage() {
   useEffect(() => { if (!me && account?.tag && !storage.get("me-removed", false)) setMe({ tag: account.tag, name: account.displayName }); }, [me, account]);
   const choose = async (player: { tag: string }) => { await claimPlayer(player); setChanging(false); };
   const close = useCallback(() => { setSigning(false); if (window.location.hash === "#sign-in") window.history.replaceState(null, "", "/me"); }, []);
-  const identity = readSocialIdentity();
 
   return <main className="page me">
     {me ? <><PlayerPanel key={me.tag} me={me} onChange={() => setChanging(true)} /><Shortcuts me={me} /></>
       : <section className="me-hero stack"><h1 className="h1">Your player</h1><PlayerSearch onPick={choose} action="Add" />{recent.length > 0 && <div className="me-recent">{recent.slice(0, 3).map((player) => <button className="chip" key={player.tag} onClick={() => setMe(player)}>{player.name}</button>)}</div>}{!account && <button className="me-sign" onClick={() => setSigning(true)}>Sign in</button>}</section>}
-    {(me || account) && identity && <Friends key={identity.token} me={me} name={me?.name ?? account?.displayName ?? "Player"} onSignIn={() => setSigning(true)} />}
+    {(me || account) && <Friends me={me} onSignIn={() => setSigning(true)} />}
     {(me || account) && <AccountPanel account={account} onSignIn={() => setSigning(true)} />}
     {changing && <Sheet title="Change player" onClose={() => setChanging(false)}><PlayerSearch autoFocus action="Save" onPick={choose} /></Sheet>}
     {signing && <SignInSheet onClose={close} />}
@@ -51,30 +50,12 @@ function Shortcuts({ me }: { me: Me }) {
   return <nav className="me-links" aria-label="Shortcuts">{links.map(({ to, label, icon: Icon, count }) => <Link className="panel" key={label} to={to}><Icon size={22} /><strong>{label}</strong>{count ? <span className="tag">{count}</span> : null}</Link>)}</nav>;
 }
 
-function Friends({ me, name, onSignIn }: { me: Me | null; name: string; onSignIn: () => void }) {
-  const social = useSocial(name); const tags = useFriendTags(social.identity?.token, social.state?.friends.length ?? 0); const [removing, setRemoving] = useState(""); const [link, setLink] = useState("");
-  const draft = async (friend: SocialFriend) => {
-    const settings: ArenaSettings = { ...DEFAULT_ARENA_SETTINGS, ...storage.get<Partial<ArenaSettings>>("settings", {}) };
-    let collection: ArenaCollection = { cards: null, forms: null, source: "unrestricted" };
-    try { if (me && storage.get("draft-own-cards", false)) collection = (await importArenaCollection(me.tag)).collection; } catch { toast("Your cards did not load"); return; }
-    if (await social.inviteFriend(friend.id, settings, collection)) { toast(`Invite sent to ${friend.displayName}`); navigate("/draft"); }
-  };
-  const add = async () => {
-    const made = social.friendLink ?? await social.createFriendLink(); if (!made) return;
-    const url = new URL(made.path.replace(/^\/(?=#)/, "/draft"), window.location.origin).href;
-    try { if (navigator.share && matchMedia("(pointer: coarse)").matches) await navigator.share({ title: "Draft Royale", url }); else { await navigator.clipboard.writeText(url); toast("Friend link copied"); } }
-    catch (error) { if ((error as Error).name !== "AbortError") setLink(url); }
-  };
-  const invites = social.state?.incomingInvites.filter((invite) => invite.status === "pending") ?? []; const friends = social.state?.friends ?? [];
-  return <section className="stack"><div className="row spread"><h2 className="h2">Friends</h2>{friends.length > 0 && <button className="btn sm" disabled={!social.state || social.isPending("friend-link:create")} onClick={() => void add()}><UserPlus size={15} />Add friend</button>}</div>
-    {social.error && <p className="small loss" role="alert">{social.error} {social.status === "recovery" && deviceHasAccount() ? <button className="me-retry" onClick={onSignIn}>Sign in</button> : <button className="me-retry" onClick={() => void (social.status === "recovery" ? social.startNewProfile() : social.retry())}>{social.status === "recovery" ? "Start fresh" : "Retry"}</button>}</p>}
-    {link && <input className="me-link" readOnly value={link} aria-label="Friend link" onFocus={(event) => event.currentTarget.select()} />}
-    {invites.map((invite) => <div className="panel me-friend" key={invite.id}><strong className="truncate"><span className="live-dot" /> {invite.friend.displayName} · {modeTitle(invite.settings)}</strong><Link className="btn gold sm" to="/draft">Play</Link></div>)}
-    {!social.state ? !social.error && <Skeleton height={64} count={2} /> : friends.length ? <div className="panel me-list">{friends.map((friend) => { const tag = tags.get(friend.id); return <div className="me-friend" key={friend.id}>
-      {removing === friend.id ? <><strong className="truncate">Remove {friend.displayName}?</strong><button className="btn sm" onClick={() => void social.removeFriend(friend.id).then(() => setRemoving(""))}>Remove</button><button className="btn sm" onClick={() => setRemoving("")}>Keep</button></>
-        : <>{tag ? <Link to={`/p/${tagPath(tag)}`} className="truncate"><strong>{friend.displayName}</strong></Link> : <strong className="truncate">{friend.displayName}</strong>}
-          {me && tag && tag !== me.tag && <Link className="btn sm" to={`/vs/${tagPath(me.tag)}/${tagPath(tag)}`}>Rivalry</Link>}<button className="btn gold sm" disabled={social.isPending(`invite:create:${friend.id}`)} onClick={() => void draft(friend)}>Draft</button><button className="me-drop" aria-label={`Remove ${friend.displayName}`} onClick={() => setRemoving(friend.id)}><X size={16} /></button></>}
-    </div>; })}</div> : <Empty title="No friends yet"><button className="btn gold" disabled={social.isPending("friend-link:create")} onClick={() => void add()}><UserPlus size={17} />Add friend</button></Empty>}
+function Friends({ me, onSignIn }: { me: Me | null; onSignIn: () => void }) {
+  const hub = useFriends((state) => state.hub); const social = hub?.social; const friends = social?.state?.friends ?? []; const tags = useFriendTags(social?.identity?.token, friends.length);
+  const known = Boolean(readSocialIdentity());
+  return <section className="stack"><div className="row spread"><h2 className="h2">Friends</h2>{friends.length > 0 && <button className="btn sm" onClick={() => openFriends()}><UserPlus size={15} />Add friend</button>}</div>
+    {social?.error && <p className="small loss" role="alert">{social.error} {social.status === "recovery" && deviceHasAccount() ? <button className="me-retry" onClick={onSignIn}>Sign in</button> : <button className="me-retry" onClick={() => void (social.status === "recovery" ? social.startNewProfile() : social.retry())}>{social.status === "recovery" ? "Start fresh" : "Retry"}</button>}</p>}
+    {hub && friends.length ? <div className="panel me-list"><FriendList hub={hub} tags={tags} mine={me?.tag} /></div> : known && !social?.state ? !social?.error && <Skeleton height={64} count={2} /> : <Empty title="No friends yet"><button className="btn gold" onClick={() => openFriends()}><UserPlus size={17} />Add friend</button></Empty>}
   </section>;
 }
 /** Friends are stored by name. The tracker knows which player each one follows. */

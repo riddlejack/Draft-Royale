@@ -30,6 +30,8 @@ const SOUNDS = {
   finish: [...tune("steel", 0, 0.1, 0.38, [0, 4, 7]), ["steel", 0.3, 0.5, 12], ["pluck", 0.3, 0.35, 0], ["snap", 0.3, 0.4]],
   win: [...tune("steel", 0, 0.09, 0.4, [0, 4, 7, 12]), ["steel", 0.44, 0.45, 9], ["steel", 0.58, 0.55, 12], ["steel", 0.58, 0.35, 16], ["pluck", 0.58, 0.4, 0], ["coins", 0.6, 0.35], ["bell", 0.58, 0.08]],
   error: [["block", 0, 0.5, -3], ["knock", 0, 0.45], ["block", 0.11, 0.5, -8], ["knock", 0.11, 0.45, -4]],
+  // Friends
+  invite: [["pluck", 0, 0.42, 7], ["pluck", 0.1, 0.46, 12], ["steel", 0.2, 0.4, 16], ["bell", 0.2, 0.06], ["pluck", 0.55, 0.36, 7], ["pluck", 0.65, 0.4, 12], ["steel", 0.75, 0.42, 16]],
   // Roulette
   lever: [["lever", 0, 0.55, -2], ["latch", 0.02, 0.4]],
   "lever-up": [["spring", 0, 0.3], ["thud", 0, 0.5, 4]],
@@ -44,7 +46,7 @@ const SOUNDS = {
   "pay-big": [...tune("steel", 0, 0.08, 0.4, [0, 4, 7, 12, 7, 12, 16]), ["steel", 0.6, 0.5, 19], ["steel", 0.6, 0.45, 12], ["pluck", 0.6, 0.5], ["gong", 0.6, 0.3, -0.5], ["bell", 0.6, 0.1], ["coins", 0.3, 0.35], ["coins", 0.7, 0.45, 1], ["coins", 1.1, 0.35, -1], ["chips", 1.4, 0.3]],
 } as const satisfies Record<string, readonly Layer[]>;
 export type SoundName = keyof typeof SOUNDS;
-export interface SoundOptions { volume?: number; /** 1 is as recorded, 2 an octave up and twice as fast. */ rate?: number; /** -1 left to 1 right. */ pan?: number; /** Repeats until the function `play` returns is called. */ loop?: boolean }
+export interface SoundOptions { volume?: number; /** 1 is as recorded, 2 an octave up and twice as fast. */ rate?: number; /** -1 left to 1 right. */ pan?: number; /** Repeats until the function `play` returns is called. */ loop?: boolean; /** Also in a tab behind others. */ behind?: boolean }
 
 const KEY = "draft-royale:sound-on"; const quiet = () => undefined;
 /** A voice's level, and how many of the same sound may ring at once before the oldest fades. */
@@ -107,8 +109,8 @@ function fade(voice: Voice, seconds = 0.04) {
 function hush() { [...voices].forEach((voice) => fade(voice, 0.01)); voices = []; void context?.suspend().catch(quiet); }
 
 /** Plays a sound if it can right now, and says nothing if it cannot. Returns a way to stop it early. */
-export function play(name: SoundName, { volume = 1, rate = 1, pan = 0, loop = false }: SoundOptions = {}): () => void {
-  if (!on || !context || !out || !sheet || document.hidden || context.state === "suspended" && !navigator.userActivation?.isActive) return quiet;
+export function play(name: SoundName, { volume = 1, rate = 1, pan = 0, loop = false, behind = false }: SoundOptions = {}): () => void {
+  if (!on || !context || !out || !sheet || document.hidden && !behind || context.state === "suspended" && !navigator.userActivation?.isActive) return quiet;
   try {
     const now = context.currentTime; voices = voices.filter((voice) => voice.ends > now);
     const same = voices.filter((voice) => voice.name === name);
@@ -132,6 +134,13 @@ export function play(name: SoundName, { volume = 1, rate = 1, pan = 0, loop = fa
     if (!loop) voice.nodes.at(-1)!.onended = () => setTimeout(() => end.disconnect(), 1500);
     return () => fade(voice, loop ? 0.08 : 0.04);
   } catch { return quiet; }
+}
+
+/** An invite, which is worth hearing from a tab behind others too. */
+export function ring() {
+  if (!document.hidden) { play("invite"); return; }
+  if (!on || !context) return;
+  void context.resume().then(() => { play("invite", { behind: true }); setTimeout(() => { if (document.hidden) void context?.suspend().catch(quiet); }, 2500); }).catch(quiet);
 }
 
 if (typeof document !== "undefined") {

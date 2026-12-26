@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ArenaCard, ArenaCredential, ArenaForm, ArenaParticipant, ArenaSessionResponse, ArenaView } from "@draft-royale/shared";
 import { predict, type Move } from "./predict";
 import { share } from "./share";
+import { readEvents } from "../stream";
 import { ArenaApiError, commandId, forgetCredential, loadArenaRoom, loadRoomCatalog, saveCredential, sendArenaCommand, storage } from "../client";
 
 const streamingEnabled = import.meta.env.VITE_ARENA_TRANSPORT !== "polling";
@@ -102,19 +103,7 @@ export function useArenaRoom() {
     const connect = async () => {
       try {
         const response = await fetch(`/api/arena/rooms/${encodeURIComponent(credential.roomId)}/events`, { headers: { Authorization: `Bearer ${credential.token}`, Accept: "text/event-stream" }, signal: abort.signal });
-        if (!response.ok || !response.body) throw new Error("Stream unavailable");
-        const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = "";
-        while (live) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true }).replace(/\r/g, "");
-          for (let end = buffer.indexOf("\n\n"); end >= 0; end = buffer.indexOf("\n\n")) {
-            const data = buffer.slice(0, end).split("\n").filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trimStart()).join("\n");
-            buffer = buffer.slice(end + 2);
-            if (!data || !live) continue;
-            accept(JSON.parse(data) as ArenaView); streaming = true; setOnline(true);
-          }
-        }
+        await readEvents(response, (data) => { if (!live) return; accept(JSON.parse(data) as ArenaView); streaming = true; setOnline(true); });
       } catch { /* Polling keeps the room live when a network cannot stream. */ }
       finally { streaming = false; if (live) retry = setTimeout(() => void connect(), 4000); }
     };

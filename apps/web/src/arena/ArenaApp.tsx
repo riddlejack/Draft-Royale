@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, Copy, Hash, SlidersHorizontal, Swords, Users, X } from "lucide-react";
-import { arenaVariant, battleLabel, DEFAULT_ARENA_SETTINGS, type ArenaCollection, type ArenaCredential, type ArenaSettings, type ArenaView, type SiteHome } from "@draft-royale/shared";
+import { ChevronRight, Copy, Hash, SlidersHorizontal, Swords, X } from "lucide-react";
+import { battleLabel, DEFAULT_ARENA_SETTINGS, type ArenaCollection, type ArenaCredential, type ArenaSettings, type ArenaView, type SiteHome } from "@draft-royale/shared";
 import { unlockSound } from "../lib/sound";
 import { useMe } from "../site/me";
 import { useApi } from "../site/api";
@@ -16,9 +16,10 @@ import { messageOf, previewInvite, rivalName, savedRooms, useArenaRoom, type Inv
 import { DraftStage } from "./DraftStage";
 import { LoadingArena } from "./LoadingArena";
 import { SettingsEditor } from "./SettingsEditor";
-import { SocialPanel } from "./SocialPanel";
+import { readSettings } from "./setup";
 import { readSocialIdentity } from "./socialClient";
-import { useSocial } from "./useSocial";
+import { OnlineFriends } from "../site/friends/List";
+import { friendsNow, openFriends, setScreen } from "../site/friends/store";
 import "./arena.css";
 
 const ALL_CARDS: ArenaCollection = { cards: null, forms: null, source: "unrestricted" };
@@ -27,12 +28,6 @@ const ModeArt = ({ cards }: { cards: readonly string[] }) => <>{cards.map((key, 
 const hashValue = (key: string) => new URLSearchParams(window.location.hash.slice(1)).get(key);
 const inviteUrl = (code: string) => `${window.location.origin}/draft/${encodeURIComponent(code)}`;
 
-function readSettings(): ArenaSettings {
-  const saved = storage.get<Partial<ArenaSettings>>("settings", {});
-  const settings = { ...DEFAULT_ARENA_SETTINGS, ...saved, poolSize: Math.min(36, saved.poolSize ?? 36) };
-  // Setups from before a draft was a board and a twist are read as one.
-  return { ...settings, offerSize: undefined, blind: false, twist: undefined, ...arenaVariant(settings) };
-}
 /** Shares on phones, copies on computers. Quiet when the browser refuses, because the link is on screen anyway. */
 async function shareInvite(code: string, settings: ArenaSettings) {
   const url = inviteUrl(code);
@@ -48,13 +43,11 @@ export function ArenaApp() {
   const state = useArenaRoom(); const { room, cards, run, command, open } = state;
   const [settings, setSettings] = useState(readSettings);
   const [mine, setMine] = useState(() => storage.get("draft-own-cards", false));
-  const [sheet, setSheet] = useState<"rules" | "leave" | "friends" | null>(null);
+  const [sheet, setSheet] = useState<"rules" | "leave" | null>(null);
   const [joining, setJoining] = useState(() => hashValue("join"));
-  const [friendToken, setFriendToken] = useState(() => hashValue("friend") ?? "");
   const [entering, setEntering] = useState(() => Boolean(hashValue("room")));
   const [resume, setResume] = useState<{ credential: ArenaCredential; room: ArenaView } | null>(null);
   const cardMap = useMemo(() => new Map(cards.map((card) => [card.key, card])), [cards]);
-  const social = Boolean(friendToken || readSocialIdentity());
 
   // Only modes seen in real friendlies this week, so a draft always has somewhere to be played.
   const { data: home } = useApi<SiteHome>(room ? null : "/api/site/home"); const battles = openBattles(home?.friendly);
@@ -70,7 +63,7 @@ export function ArenaApp() {
   useEffect(() => {
     let live = true;
     const read = () => {
-      const id = hashValue("room"); setJoining(hashValue("join")); if (hashValue("friend")) { setFriendToken(hashValue("friend")!); setSheet("friends"); }
+      const id = hashValue("room"); setJoining(hashValue("join")); if (hashValue("friend")) openFriends(hashValue("friend")!);
       const credential = savedRooms().find((item) => item.roomId === id);
       if (!id) { state.close(); setEntering(false); return; }
       if (!credential) { setEntering(false); window.history.replaceState(null, "", "/draft"); return; }
@@ -132,6 +125,9 @@ export function ArenaApp() {
     if (!practice) void shareInvite(session.room.inviteCode, session.room.settings);
   }); };
 
+  /** People with a player or friends here choose who, or send a link after all. A first visitor gets the link at once. */
+  const playFriend = () => { if (me || (friendsNow()?.length ?? readSocialIdentity())) openFriends("", () => { void start(false); }); else void start(false); };
+
   // The last board holds for a moment after the final pick, then the decks come in.
   const [settled, setSettled] = useState(""); const drafted = useRef(""); const epoch = room ? `${room.id}:${room.startedAt}` : "";
   useEffect(() => {
@@ -142,6 +138,10 @@ export function ArenaApp() {
   }, [epoch, room?.phase]);
   const finishing = room?.phase === "complete" && (room.startedAt ? drafted.current === epoch : false) && settled !== epoch;
 
+  // Nothing may pop up over the cards, and friends see that a draft is on.
+  const drafting = room?.phase === "loading" || room?.phase === "drafting" || finishing;
+  useEffect(() => setScreen(covered, drafting), [covered, drafting]); useEffect(() => () => setScreen(false, false), []);
+
   const walkAway = () => { if (state.credential) leaveArenaRoom(state.credential); leave(); };
   const board = boardOf(settings); const twist = twistOf(settings); const openTwists = twistsFor(board);
   // A battle the game has since closed is not something to draft for.
@@ -151,7 +151,8 @@ export function ArenaApp() {
 
   return <>
     {!covered && <main className="page draft-home">
-      <div className="row spread"><h1 className="h1">Draft</h1>{social && <button className="btn sm" onClick={() => setSheet("friends")}><Users size={16} />Friends</button>}</div>
+      <h1 className="h1">Draft</h1>
+      <OnlineFriends />
       {resume && banner && <div className="resume"><span className="live-dot" /><strong className="truncate">{banner.label}</strong><button className="btn gold sm" onClick={() => { unlockSound(); enter(resume); }}>{banner.go}</button></div>}
       <div className="modes" role="group" aria-label="Board">{BOARDS.map(({ key, title, note, cards: faces }) => <button key={key} className={`mode is-${key}`} aria-pressed={board === key} onClick={() => save(withBoard(settings, key))}><span className="mode-art" aria-hidden="true"><ModeArt cards={faces} /></span><strong>{title}</strong><small>{note}</small></button>)}</div>
       <section className="twists"><h2 className="twist-head">Twist</h2>
@@ -161,7 +162,7 @@ export function ArenaApp() {
       <button className="rules-row" onClick={() => setSheet("rules")}><SlidersHorizontal size={18} /><span className="truncate">{rulesSummary(settings)}</span><ChevronRight size={18} /></button>
       {me && <div className="row own-cards" role="group" aria-label="Cards"><button className="chip" aria-pressed={!mine} onClick={() => { setMine(false); storage.set("draft-own-cards", false); }}>All cards</button><button className="chip" aria-pressed={mine} onClick={() => { setMine(true); storage.set("draft-own-cards", true); }}>Only cards I own</button></div>}
       {state.error && <p className="loss" role="alert">{state.error}</p>}
-      <div className="start-row"><button className="btn gold big" disabled={state.pending} onClick={() => void start(false)}><Swords size={20} />Play a friend</button><button className="btn big" disabled={state.pending} onClick={() => void start(true)}>Practice</button></div>
+      <div className="start-row"><button className="btn gold big" disabled={state.pending} onClick={playFriend}><Swords size={20} />Play a friend</button><button className="btn big" disabled={state.pending} onClick={() => void start(true)}>Practice</button></div>
       <div className="draft-other"><Link className="other-tile is-same" to="/mirror"><span className="mode-art" aria-hidden="true">{["knight", "knight"].map((key, index) => <img key={index} src={smallArt(key)} alt="" />)}</span><span><strong>Same deck</strong><small>Both play one</small></span></Link>
         <CodeForm onCode={(code) => navigate(`/draft#join=${code}`)} after={() => setJoining(hashValue("join"))} /></div>
     </main>}
@@ -177,7 +178,6 @@ export function ArenaApp() {
 
     {sheet === "rules" && <SettingsEditor cards={room && cards.length ? cards : allCards} value={room?.settings ?? settings} onClose={() => setSheet(null)} onSave={(next) => { save(next); setSheet(null); if (room) void run(() => command("settings", { settings: settingsPatch(next) })); }} />}
     {sheet === "leave" && <Sheet title="Leave this draft?" onClose={() => setSheet(null)}><div className="start-row"><button className="btn gold big" onClick={() => setSheet(null)}>Keep playing</button><button className="btn big" onClick={walkAway}>Leave</button></div></Sheet>}
-    {social && !covered && <Friends name={name} open={sheet === "friends"} settings={settings} collection={collection} friendToken={friendToken} onFriendDone={() => { setFriendToken(""); window.history.replaceState(null, "", "/draft"); }} onClose={() => setSheet(null)} onSession={enter} />}
   </>;
 }
 
@@ -220,20 +220,4 @@ function Lobby({ room, error, onClose, onRules }: { room: ArenaView; error: stri
       {error && <p className="loss" role="alert">{error}</p>}
       {host ? <button className="rules-row" onClick={onRules}><SlidersHorizontal size={18} /><span className="truncate">{rulesSummary(room.settings)}</span><ChevronRight size={18} /></button> : <p className="dim small">{rulesSummary(room.settings)}</p>}
     </div></div></main>;
-}
-
-/** Friends exist only for people who already use them, so nobody else pays for the polling. */
-function Friends({ name, open, settings, collection, friendToken, onFriendDone, onClose, onSession }: { name: string; open: boolean; settings: ArenaSettings; collection: () => Promise<ArenaCollection>; friendToken: string; onFriendDone: () => void; onClose: () => void; onSession: (session: { credential: ArenaCredential; room: ArenaView }) => void }) {
-  const social = useSocial(name); const tried = useRef(new Set(storage.get<string[]>("social-opened-invites", [])));
-  const openInvite = useCallback(async (id: string, accept: boolean, quiet = false) => {
-    tried.current.add(id); storage.set("social-opened-invites", [...tried.current].slice(-40));
-    const session = accept ? await social.acceptInvite(id, await collection()) : await social.openInvite(id, quiet);
-    if (session) onSession(session);
-  }, [collection, onSession, social.acceptInvite, social.openInvite]);
-  // An invite a friend has just accepted opens by itself.
-  const accepted = social.state?.outgoingInvites.find((item) => item.status === "accepted" && !tried.current.has(item.id) && item.respondedAt !== null && social.state!.serverNow - item.respondedAt < 900_000)?.id;
-  useEffect(() => { if (accepted) void openInvite(accepted, false, true); }, [accepted, openInvite]);
-  const incoming = social.state?.incomingInvites.find((item) => item.status === "pending");
-  return <>{incoming && !open && <div className="resume is-invite"><span className="live-dot" /><strong className="truncate">{incoming.friend.displayName} · {modeTitle(incoming.settings)}</strong><button className="btn gold sm" onClick={() => void openInvite(incoming.id, true)}>Play</button></div>}
-    {open && <SocialPanel social={social} settings={settings} collection={collection} friendToken={friendToken} onFriendDone={onFriendDone} onOpen={(id, accept) => openInvite(id, accept)} onClose={onClose} />}</>;
 }

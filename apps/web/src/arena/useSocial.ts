@@ -16,6 +16,8 @@ import {
   getSocialInviteSession,
   getSocialState,
   inspectStoredSocialIdentity,
+  openSocialEvents,
+  parseSocialEvent,
   parseStoredSocialIdentity,
   readSocialIdentity,
   removeSocialFriend,
@@ -23,6 +25,12 @@ import {
   updateSocialProfile,
   type StoredSocialIdentity,
 } from "./socialClient";
+import { readEvents } from "./stream";
+import { doing, onDoing } from "../site/friends/store";
+
+/** Tells this page apart from the visitor's other ones. */
+const PAGE = socialCommandId().slice(0, 36);
+const POLL_MS = 5000;
 
 export type SocialConnectionStatus = "idle" | "loading" | "ready" | "offline" | "recovery";
 
@@ -34,6 +42,8 @@ export interface SocialController {
   state: SocialState | null;
   status: SocialConnectionStatus;
   error: string;
+  /** The latest error, for code that has just run an action and has not been drawn again yet. */
+  problem: () => string;
   friendLink: SocialFriendLink | null;
   isPending: (key?: string) => boolean;
   activate: () => Promise<SocialCredential | null>;
@@ -65,7 +75,10 @@ export function useSocial(displayName: string): SocialController {
   const [state, setState] = useState<SocialState | null>(null);
   const initialIdentityProblem = initialInspection.current.status === "malformed" || initialInspection.current.status === "unavailable";
   const [status, setStatus] = useState<SocialConnectionStatus>(initialIdentityProblem ? "recovery" : initialIdentity.current ? "loading" : "idle");
-  const [error, setError] = useState(initialInspection.current.status === "malformed" ? "This browser's saved friend profile is damaged. Start a new profile to replace it." : initialInspection.current.status === "unavailable" ? "Friends are unavailable because this browser blocks profile storage. Practice and room links still work." : "");
+  const [error, setErrorState] = useState(initialInspection.current.status === "malformed" ? "This browser's saved friend profile is damaged. Start a new profile to replace it." : initialInspection.current.status === "unavailable" ? "Friends are unavailable because this browser blocks profile storage. Practice and room links still work." : "");
+  const errorRef = useRef(error);
+  const setError = useCallback((message: string) => { errorRef.current = message; setErrorState(message); }, []);
+  const problem = useCallback(() => errorRef.current, []);
   const [friendLink, setFriendLink] = useState<SocialFriendLink | null>(null);
   const [, setPendingRevision] = useState(0);
   const [identitySignal, setIdentitySignal] = useState(0);
@@ -176,13 +189,16 @@ export function useSocial(displayName: string): SocialController {
     if (!stored?.profileId || pendingRef.current.has("refresh")) return;
     setPending("refresh", true);
     const requestToken = stored.token;
+    const is = doing();
     try {
-      const next = await getSocialState(stored);
+      const next = await getSocialState(stored, { page: PAGE, is });
       applyState(next, stored.token);
     } catch (failure) {
       if (identityRef.current?.token === requestToken) handleFailure(failure, quiet && stateRef.current !== null);
     } finally {
       setPending("refresh", false);
+      // A tab switch during the request would otherwise go untold until the next one.
+      if (doing() !== is && identityRef.current?.token === requestToken && !recoveryRef.current) void refreshRef.current(true);
     }
   }, [applyState, handleFailure, setPending]);
   refreshRef.current = refresh;
@@ -191,19 +207,22 @@ export function useSocial(displayName: string): SocialController {
     const current = identityRef.current;
     if (!current) return;
     if (!current.profileId) { void activate(); return; }
-    let disposed = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const poll = async () => {
-      if (disposed) return;
-      if (document.visibilityState === "visible" && !recoveryRef.current) await refresh(true);
-      if (!disposed) timer = setTimeout(() => void poll(), 5000);
+    let live = true; let streaming = false; let ticks = 0; let retry: ReturnType<typeof setTimeout> | undefined;
+    const abort = new AbortController();
+    // Invites and friends arrive over a live connection, also while the tab is behind others. Asking again is for networks that cannot hold one, and tells friends this page is still here.
+    const connect = async () => {
+      try {
+        if (!recoveryRef.current) await readEvents(await openSocialEvents(current, { page: PAGE, is: doing() }, abort.signal), (data) => { if (!live) return; streaming = true; applyState(parseSocialEvent(data), current.token); });
+      } catch { /* Polling carries on. */ }
+      finally { streaming = false; if (live) retry = setTimeout(() => void connect(), 4000); }
     };
-    void poll();
-    const wake = () => { if (document.visibilityState === "visible") void refresh(true); };
-    document.addEventListener("visibilitychange", wake);
-    window.addEventListener("online", wake);
-    return () => { disposed = true; clearTimeout(timer); document.removeEventListener("visibilitychange", wake); window.removeEventListener("online", wake); };
-  }, [activate, identity?.profileId, identity?.token, identitySignal, refresh]);
+    void refresh(true); void connect();
+    const timer = setInterval(() => { ticks += 1; if (!recoveryRef.current && (streaming ? ticks % 6 === 0 : !document.hidden)) void refresh(true); }, POLL_MS);
+    const report = () => { if (!recoveryRef.current) void refresh(true); };
+    const stop = onDoing(report);
+    window.addEventListener("online", report);
+    return () => { live = false; abort.abort(); clearTimeout(retry); clearInterval(timer); stop(); window.removeEventListener("online", report); };
+  }, [activate, applyState, identity?.profileId, identity?.token, identitySignal, refresh]);
 
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
@@ -336,7 +355,7 @@ export function useSocial(displayName: string): SocialController {
   }, [execute]);
 
   return {
-    identity, state, status, error, friendLink,
+    identity, state, status, error, problem, friendLink,
     isPending: (key) => key ? pendingRef.current.has(key) : pendingRef.current.size > 0,
     activate, retry, startNewProfile, clearError: () => setError(""),
     createFriendLink, acceptFriendLink, removeFriend, inviteFriend, acceptInvite, declineInvite, cancelInvite, openInvite,

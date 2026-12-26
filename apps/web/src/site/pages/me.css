@@ -5,8 +5,6 @@
   .me-facts { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px; } .me-facts .skel { display: block; width: 60px; min-height: 26px; border-radius: 8px; }
   .me-retry { font-weight: 800 !important; text-decoration: underline !important; cursor: pointer; }
   .me-links { display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); gap: 12px; } .me-links .panel { position: relative; display: grid; justify-items: start; gap: 12px; } .me-links svg { color: var(--gold); } .me-links .tag { position: absolute; top: 14px; right: 14px; }
-  .me-list { padding: 4px 18px !important; } .me-friend { display: flex; align-items: center; gap: 8px; min-height: 60px; } .me-friend > :first-child { flex: 1; } .me-list .me-friend + .me-friend { border-top: 1px solid var(--line); } .me-friend .live-dot { display: inline-block; margin-right: 6px; }
-  .me-drop { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; color: var(--faint) !important; cursor: pointer; } .me-drop:hover { background: #ffffff14 !important; color: var(--text) !important; }
-  .me-link { height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line-strong); background: #0a1422cc; color: var(--text); font: 700 14px var(--body); }
+  .me-list { padding: 4px 18px !important; }
 }
 @media (max-width: 720px) { .me-links { grid-template-columns: repeat(3, minmax(0,1fr)) !important; gap: 10px !important; } .me-links strong { font-size: 13px; } .me-list { padding: 4px 12px !important; } .me-facts .stat b { font-size: 19px; } .me-facts .stat span { font-size: 12px; } }

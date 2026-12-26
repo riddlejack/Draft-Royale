@@ -14,10 +14,16 @@ export interface SocialCredential {
   token: string;
 }
 
+/** `drafting` is in a draft right now; `away` has the site open behind something else. */
+export type SocialPresence = "online" | "drafting" | "away" | "offline";
+
 export interface SocialFriend {
   id: string;
   displayName: string;
   since: number;
+  presence: SocialPresence;
+  /** When a friend who is offline was last here. Null when that is not known. */
+  seenAt: number | null;
 }
 
 export interface SocialInvite {
