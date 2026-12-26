@@ -210,6 +210,16 @@ describe("players", () => {
     down = false; clock += 10_000; await site.player(me); await settle();
     expect((await site.player(me)).stale).toBeUndefined();
   });
+  it("takes a player down when asked: no page, no rivalry and no search result, with or without the game", async () => {
+    const ledger = new Ledger(":memory:");
+    const open = service(ledger); await open.player(me); await open.player(foe); await settle();
+    expect((await open.search("Name PPP2")).map((hit) => hit.tag)).toEqual([me]);
+    const site = service(ledger, { hiddenTags: ["ppp2", ""] }); calls = [];
+    for (const work of [site.player(me), site.playerDecks(me), site.duel(me), site.battles(me), site.rivals(me), site.versus(me, foe), site.versus(foe, me)]) await expect(work).rejects.toMatchObject({ status: 404 });
+    expect(await site.search("Name PPP2")).toEqual([]); expect(await site.search(me)).toEqual([]);
+    expect((await site.player(foe)).player.tag).toBe(foe);
+    expect(calls.some((url) => url.includes("PPP2"))).toBe(false);
+  });
   it("keeps profiles through a restart and never more than its limit", async () => {
     const folder = mkdtempSync(path.join(tmpdir(), "site-profiles-")); const file = path.join(folder, "profiles.sqlite");
     const first = service(undefined, { profiles: file }); await first.player(me); first.close();

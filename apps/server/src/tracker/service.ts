@@ -182,6 +182,8 @@ export interface TrackerService {
   refreshPlayers(): void;
   /** Tells the tracker one account's tag or name changed; a tag with no recent history is collected at once. */
   playerChanged(profileId: string, player: TrackerRegisteredPlayer | null): void;
+  /** Erases what ties an account to its players, and the results it typed in. Battles from the game are public and stay. */
+  forget(profileId: string): void;
   getSummary(request: TrackerSummaryRequest): TrackerSummary;
   syncNow(tags?: readonly string[]): Promise<TrackerPollStatus>;
   requestSync(actorProfileId: string, visibleProfileIds: ReadonlySet<string>, rawTag?: unknown): Promise<TrackerPollStatus>;
@@ -1154,6 +1156,18 @@ export const createTrackerService = (options: TrackerServiceOptions): TrackerSer
     schedule();
   };
 
+  const forget = (profileId: string) => {
+    ensureOpen();
+    transaction(() => {
+      db.prepare("DELETE FROM tracker_battles WHERE source='manual' AND created_by=?").run(profileId);
+      db.prepare("UPDATE tracker_participants SET profile_id=NULL WHERE profile_id=?").run(profileId);
+      db.prepare("DELETE FROM tracker_profile_tag_links WHERE profile_id=?").run(profileId);
+      db.prepare("DELETE FROM tracker_poll_state WHERE profile_id=?").run(profileId);
+      db.prepare("DELETE FROM tracker_commands WHERE actor_profile_id=?").run(profileId);
+    });
+    schedule();
+  };
+
   const requestSync = async (actorProfileId: string, visibleProfileIds: ReadonlySet<string>, rawTag?: unknown) => {
     ensureOpen();
     const allowed = visibleTags(visibleProfileIds);
@@ -1194,5 +1208,5 @@ export const createTrackerService = (options: TrackerServiceOptions): TrackerSer
 
   reconcileSubscriptions();
   if (autoStart && apiToken) schedule();
-  return { getRegisteredPlayers, getStatus, refreshPlayers, playerChanged, getSummary, syncNow, requestSync, getBattleCountAudit, getDeckLog, getInsights, getCardStats, getDeckRecord, importHistorical, addManualResult, undoManualResult, close };
+  return { getRegisteredPlayers, getStatus, refreshPlayers, playerChanged, forget, getSummary, syncNow, requestSync, getBattleCountAudit, getDeckLog, getInsights, getCardStats, getDeckRecord, importHistorical, addManualResult, undoManualResult, close };
 };

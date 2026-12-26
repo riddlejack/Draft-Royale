@@ -35,7 +35,7 @@ export function App() {
     <Suspense fallback={<main className="page"><Skeleton height={180} count={5} /></main>}>
       {Component ? <Shown><Component key={found.title === "Decks" || found.title === "Player" ? found.title : path} {...found.params} /></Shown> : <main className="page"><div className="panel empty"><h1 className="h1">Page not found</h1><Link className="btn gold" to="/">Home</Link></div></main>}
     </Suspense>
-    <footer className="foot">This material is unofficial and is not endorsed by Supercell. For more information see <a href="https://supercell.com/en/fan-content-policy/" target="_blank" rel="noreferrer">Supercell’s Fan Content Policy</a>.<br />Older battles: <a href="https://www.kaggle.com/datasets/jackmangione/clash-royale-matchups-june2026" target="_blank" rel="noreferrer">Jack Mangione, Kaggle, CC BY-NC-SA 4.0</a></footer>
+    <footer className="foot">This material is unofficial and is not endorsed by Supercell. For more information see <a href="https://supercell.com/en/fan-content-policy/" target="_blank" rel="noreferrer">Supercell’s Fan Content Policy</a>.<br />Older battles: <a href="https://www.kaggle.com/datasets/jackmangione/clash-royale-matchups-june2026" target="_blank" rel="noreferrer">Jack Mangione, Kaggle, CC BY-NC-SA 4.0</a><br /><Link to="/privacy">Privacy</Link></footer>
     <FriendsHost />
     <Toaster />
   </div></CatalogProvider>;

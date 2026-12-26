@@ -22,6 +22,7 @@ const routes = [
   route("/draft/:code", "DraftPage", "Draft with friends", draft),
   route("/mirror", "MirrorPage", "Same-deck battle", () => import("./pages/MirrorPage")),
   route("/saved", "SavedPage", "Saved decks", () => import("./pages/SavedPage")),
+  route("/privacy", "PrivacyPage", "Privacy", () => import("./pages/PrivacyPage")),
   route("/me", "MePage", "Me", () => import("./pages/MePage")),
 ];
 export function findRoute(path: string) {

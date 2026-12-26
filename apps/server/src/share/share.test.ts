@@ -74,7 +74,7 @@ describe("page previews", () => {
       const { text } = await request(app).get(at).set("User-Agent", "Twitterbot").expect(404).expect("Content-Type", /html/);
       expect(text).toContain('id="root"'); expect(text).toContain("noindex");
     }
-    for (const at of ["/", "/decks", "/decks/ranked", `/deck/${deck.key}`, "/draft", "/draft/ABC1234", "/roulette", "/build", "/me", "/saved", "/mirror"]) await request(app).get(at).set("User-Agent", "Twitterbot").expect(200);
+    for (const at of ["/", "/decks", "/decks/ranked", `/deck/${deck.key}`, "/draft", "/draft/ABC1234", "/roulette", "/build", "/me", "/saved", "/mirror", "/privacy"]) await request(app).get(at).set("User-Agent", "Twitterbot").expect(200);
   });
   it("names the deck pages that are not shelves", async () => {
     const app = start();

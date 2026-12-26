@@ -26,6 +26,8 @@ export interface SiteServiceOptions {
   profiles?: string | null;
   /** Requests a second to the game for visitors; DRAFT_ROYALE_LOOKUP_RATE when not given. */
   lookupRate?: number;
+  /** Players whose page and search result are taken down, by tag. */
+  hiddenTags?: readonly string[];
   now?: () => number;
   /** Zero turns the background refresh off. */
   refreshMs?: number;
@@ -48,10 +50,17 @@ const NO_LOG: ApiBattle[] = [];
 const within = <T, F>(work: Promise<T>, ms: number, late: F): Promise<T | F> => { let timer: NodeJS.Timeout; return Promise.race([work, new Promise<F>((resolve) => { timer = setTimeout(() => resolve(late), ms); })]).finally(() => clearTimeout(timer)); };
 /** Shorter ones are nearly always a tag still being typed, and every guess would cost a request to the game. */
 const WHOLE_TAG = 7;
-const tagOf = (value: string) => { const tag = normalizeTag(value); if (!tag) throw new SiteError(400, "BAD_TAG", "That is not a player tag."); return tag; };
 
 export function createSiteService(options: SiteServiceOptions) {
   const now = options.now ?? Date.now;
+  /** Players who asked for their page to be taken down. They are answered for as if they did not exist. */
+  const hidden = new Set((options.hiddenTags ?? []).flatMap((value) => normalizeTag(value) ?? []));
+  const tagOf = (value: string) => {
+    const tag = normalizeTag(value);
+    if (!tag) throw new SiteError(400, "BAD_TAG", "That is not a player tag.");
+    if (hidden.has(tag)) throw new SiteError(404, "NOT_FOUND", "Player not found.");
+    return tag;
+  };
   const index: Map<number, CardInfo> = cardIndex(options.catalog);
   const seeds = options.seeds ?? (options.root ? loadSeeds(options.root, index) : { classics: [], twentyWins: [] });
   const champions = new Set([...index.values()].filter((card) => card.champion).map((card) => card.id));
@@ -268,8 +277,8 @@ export function createSiteService(options: SiteServiceOptions) {
         ]),
       ], [] as Row[]);
       const hits = new Map<string, SearchHit>();
-      for (const row of rows) if (row.name && !hits.has(row.tag)) hits.set(row.tag, { tag: row.tag, name: plainName(row.name) || row.tag, clan: row.clan, trophies: realTrophies(row.trophies) });
-      if (tag && tag.length > WHOLE_TAG && !hits.has(tag) && (text.startsWith("#") || !hits.size)) {
+      for (const row of rows) if (row.name && !hits.has(row.tag) && !hidden.has(row.tag)) hits.set(row.tag, { tag: row.tag, name: plainName(row.name) || row.tag, clan: row.clan, trophies: realTrophies(row.trophies) });
+      if (tag && tag.length > WHOLE_TAG && !hits.has(tag) && !hidden.has(tag) && (text.startsWith("#") || !hits.size)) {
         // Not being able to look is different from nobody being there.
         const found = await profileOf(tag, true).catch((error: unknown) => { if (error instanceof SiteError && (error.status === 404 || hits.size)) return null; throw error; });
         if (found) return [{ tag, name: found.value.name, clan: found.value.clan?.name ?? null, trophies: trophiesOf(found.value) || null }, ...hits.values()].slice(0, 12);

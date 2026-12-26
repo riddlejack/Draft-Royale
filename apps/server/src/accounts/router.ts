@@ -100,6 +100,10 @@ export function createAccountRouter(accounts: AccountService, social: SocialServ
     const result = accounts.logout(bearer(request.header("authorization")));
     response.json({ ok: true, ...result });
   });
+  router.post("/api/accounts/delete", mutationBudget, reauthenticationBudget, asyncRoute(async (request, response) => {
+    await accounts.remove(auth(request).profile.id, request.body);
+    response.json({ ok: true });
+  }));
   router.patch("/api/accounts/profile", mutationBudget, ...upstreamBudget, asyncRoute(async (request, response) => {
     const user = auth(request);
     const body = request.body && typeof request.body === "object" ? request.body as Record<string, unknown> : {};

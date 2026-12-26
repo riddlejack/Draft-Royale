@@ -517,7 +517,11 @@ export const createSocialService = (options: SocialServiceOptions): SocialServic
   const deleteProfile = (profileId: string) => {
     ensureOpen();
     const friends = friendIds(profileId);
-    db.prepare("DELETE FROM social_profiles WHERE id = ?").run(profileId);
+    transaction(() => {
+      // A friend's record of adding or removing this profile names it too.
+      db.prepare("DELETE FROM social_commands WHERE result_id = ?").run(profileId);
+      db.prepare("DELETE FROM social_profiles WHERE id = ?").run(profileId);
+    });
     presence.forget(profileId);
     tell(profileId, ...friends);
   };

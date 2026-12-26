@@ -61,6 +61,45 @@ describe("remembered player accounts", () => {
     await request(app).get("/api/accounts/session").set(firstBearer).expect(401);
     await request(app).get("/api/accounts/session").set(secondBearer).expect(200);
   });
+  it("erases an account and everything kept for it, and nobody else's, once the password is given", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "draft-delete-"));
+    cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+    const databasePath = path.join(dir, "test.sqlite");
+    const app = createArenaApp({ catalog, catalogVersion: "test", databasePath });
+    cleanup.push(() => app.locals.arenaService.close());
+    const accounts = app.locals.accountService as AccountService; const social = app.locals.socialService as SocialService;
+    const leaving = await accounts.register({ displayName: "Leaving", tag: "#P0LYQ", password: "a secure local password" });
+    const staying = await accounts.register({ displayName: "Staying", tag: "#P0LY8", password: "another secure password" });
+    const as = (session: typeof leaving) => social.authenticate(session.credential.token);
+    const { token } = social.createFriendLink(as(leaving), { commandId: "link" }); social.acceptFriendLink(as(staying), { token, commandId: "accept" });
+    for (const [from, to] of [[leaving, staying], [staying, leaving]] as const) {
+      const { invite } = social.createInvite(as(from), { friendId: to.account.profileId, settings: {}, commandId: "invite" }); social.acceptInvite(as(to), invite.id, { commandId: "play" });
+    }
+    const bearer = (session: typeof leaving) => ({ Authorization: `Bearer ${session.credential.token}` });
+    const cards = ["hog-rider", "musketeer", "ice-golem", "skeletons", "ice-spirit", "cannon", "fireball", "the-log"];
+    for (const session of [leaving, staying]) {
+      await request(app).post("/api/decks").set(bearer(session)).send({ commandId: "one", visibility: "public", deck: { id: "first", name: "Hog", mode: "classic", cards } }).expect(201);
+      await request(app).post("/api/tracker/manual").set(bearer(session)).send({ commandId: `result-${session.account.username}`, teamAProfileIds: [leaving.account.profileId], teamBProfileIds: [staying.account.profileId], winner: session === leaving ? "a" : "b", battleTime: session === leaving ? "2026-09-08T20:30:00.000Z" : "2026-09-09T20:30:00.000Z" }).expect(201);
+    }
+
+    await request(app).post("/api/accounts/delete").send({ password: "a secure local password" }).expect(401);
+    await request(app).post("/api/accounts/delete").set(bearer(leaving)).send({ password: "wrong password value" }).expect(401);
+    await request(app).post("/api/accounts/delete").set(bearer(leaving)).send({}).expect(401);
+    await request(app).get("/api/accounts/session").set(bearer(leaving)).expect(200);
+    await request(app).post("/api/accounts/delete").set(bearer(leaving)).send({ password: "a secure local password" }).expect(200, { ok: true });
+
+    await request(app).get("/api/accounts/session").set(bearer(leaving)).expect(401);
+    await expect(accounts.login({ username: "Leaving", password: "a secure local password" })).rejects.toThrow("incorrect");
+    // Every table that mentions a profile is searched, so a table added later cannot be forgotten here.
+    const database = new DatabaseSync(databasePath); cleanup.push(() => database.close());
+    const mentions = (profileId: string) => (database.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as { name: string }[])
+      .filter(({ name }) => (database.prepare(`SELECT * FROM "${name}"`).all()).some((row) => JSON.stringify(row).includes(profileId))).map(({ name }) => name);
+    expect(mentions(leaving.account.profileId)).toEqual([]);
+    expect(mentions(staying.account.profileId)).toEqual(expect.arrayContaining(["club_accounts", "library_decks", "social_profiles", "tracker_profile_tag_links"]));
+    expect(database.prepare("SELECT count(*) AS n FROM tracker_battles").get()?.n).toBe(1);
+    expect(social.getState(as(staying)).friends).toEqual([]);
+    expect((await accounts.register({ displayName: "Leaving", password: "a brand new password" })).state.friends).toEqual([]);
+  });
   it("does not expose the account roster over HTTP", async () => {
     const app = createArenaApp({ catalog, catalogVersion: "test", databasePath: ":memory:" });
     cleanup.push(() => app.locals.arenaService.close());
@@ -474,5 +513,11 @@ describe("remembered player accounts", () => {
     nonce = challenge.body.nonce;
     await agent.post("/api/accounts/google").set({ Authorization: `Bearer ${custom.credential.token}` })
       .send({ credential: "valid", state: challenge.body.state, action: "link" }).expect(409);
+    // There is no password to ask for, and the same Google account can start over afterwards.
+    await request(app).post("/api/accounts/delete").set({ Authorization: `Bearer ${google.body.credential.token}` }).send({}).expect(200, { ok: true });
+    challenge = await agent.post("/api/accounts/google/challenge").send({}).expect(200);
+    nonce = challenge.body.nonce;
+    const again = await agent.post("/api/accounts/google").send({ credential: "valid", state: challenge.body.state }).expect(201);
+    expect(again.body.account.profileId).not.toBe(google.body.account.profileId);
   });
 });

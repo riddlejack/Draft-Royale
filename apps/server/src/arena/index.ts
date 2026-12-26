@@ -64,6 +64,7 @@ export const createArenaApp = (options: ArenaAppOptions): Express => {
     autoStart: process.env.DRAFT_ROYALE_TRACKER_POLLING?.trim().toLowerCase() !== "off",
   });
   accountService.onTrackedAccountChange((profileId, account) => trackerService.playerChanged(profileId, account));
+  accountService.onAccountRemoved((profileId) => { deckService.forget(profileId); trackerService.forget(profileId); });
   const stopRoomCleanup = startRoomCleanup({ databasePath: options.databasePath ?? path.join(repoRoot, "data/private/arena.sqlite"), now: options.now });
   const closeArena = service.close.bind(service);
   service.close = () => {
