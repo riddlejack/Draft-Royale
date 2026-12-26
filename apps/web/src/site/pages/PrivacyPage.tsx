@@ -18,11 +18,12 @@ export default function PrivacyPage() {
       <p>To have your player page taken down, email your tag. The page and its search result come down; your name still shows in other players’ battles.</p></Part>
     <Part title="Without an account">
       <p>Saved decks, recent players and settings stay in this browser. One cookie remembers the player you picked, for up to a year. Draft rooms hold both players’ names and picks; they are normally deleted after 30 days, and finished results after a year.</p>
+      <p>If you type a name to play by link, pick a nickname. The other player sees it, and so does anyone with the link to the result.</p>
       <p>Adding a friend without signing in stores your name and friend list until you ask for them to be deleted.</p></Part>
     <Part title="With an account">
       <p>The site stores your name, player tag, cards, decks and friends until you delete the account. Passwords are stored only as salted hashes.</p></Part>
     <Part title="Google sign-in">
-      <p>Google sends your name, verified email and account ID. The site keeps the email and account ID, uses them only to sign you in, and deletes them with your account. It does not store your Google name, share any of this, or use it for ads or to train AI.</p></Part>
+      <p>Google sends your name, verified email and account ID. The site keeps the email and account ID, uses them only to sign you in, and deletes them when you delete your account. It does not store your Google name, share any of this, or use it for ads or to train AI.</p></Part>
     <Part title="What friends see">
       <p>Your name here, whether you are online or drafting, when you were last here, and the decks you publish.</p></Part>
     <Part title="Children">
@@ -30,7 +31,9 @@ export default function PrivacyPage() {
     <Part title="Other services">
       <p>Traffic passes through Cloudflare. Player lookups go to Clash Royale through RoyaleAPI’s proxy. Google’s script loads only where Google sign-in is offered. The app uses IP addresses only to limit abuse, without storing them.</p></Part>
     <Part title="Deleting your account">
-      <p>Go to <Link to="/me" style={line}>Me</Link>, then Delete account. That erases your sign-in, friends and synced decks. Battles from the public API stay.</p></Part>
+      <p>Go to <Link to="/me" style={line}>Me</Link>, then Delete account. That erases your sign-in, friends and synced decks from the site straight away, and from backups within about two weeks. Battles from the public API stay.</p></Part>
+    <Part title="Backups and logs">
+      <p>The database is backed up every day and before each update. Backups hold everything described here and are deleted after about two weeks. A log of failed connections is also kept for about two weeks. It can include a player tag someone looked up, but not IP addresses or emails.</p></Part>
     <Part title="Your rights">
       <p>Depending on where you live, you may have a right to see, correct, move or delete your data, or to object to its use. Email from anywhere and the request is treated the same way. People in the UK and EU can also complain to their data protection regulator.</p>
       <p>Account data is used to provide what you ask for. Public game data is used to show game history and statistics, which is the site’s legitimate interest.</p>
