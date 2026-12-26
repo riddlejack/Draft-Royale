@@ -45,11 +45,19 @@ export function createAccountRouter(accounts: AccountService, social: SocialServ
   ];
   // Only accounts that are really created count, so a mistyped password or a returning Google player costs nothing.
   const created = createRateLimiter({ maximum: 20, windowMs: 60 * 60_000 });
+  const ageOk = (request: express.Request) => (request.body as { ageOk?: unknown } | undefined)?.ageOk === true;
   const admitFrom = (request: express.Request, response: express.Response) => () => {
+    if (!ageOk(request)) throw new AccountError(403, "Accounts are for people 13 and older. Reload the page to continue.", "AGE_REQUIRED");
     const waitMs = created.hit(ipKey(request.ip));
     if (!waitMs) return;
     response.setHeader("Retry-After", String(Math.ceil(waitMs / 1_000)));
     throw new AccountError(429, "Too many new accounts from this connection. Try again later.", "RATE_LIMITED");
+  };
+
+  /** Someone who has answered the age question is not asked again on another device. */
+  const withAge = <T extends { credential: { profileId: string }; state: { profile: { ageOk: boolean } } }>(request: express.Request, session: T): T => {
+    if (ageOk(request)) { social.confirmAge(session.credential.profileId); session.state.profile.ageOk = true; }
+    return session;
   };
 
   const auth = (request: express.Request) => {
@@ -79,14 +87,14 @@ export function createAccountRouter(accounts: AccountService, social: SocialServ
       const profileId = action === "link" ? auth(request).profile.id : undefined;
       const result = await accounts.googleLogin(request.body, profileId, admitFrom(request, response));
       response.clearCookie(googleStateCookie, { httpOnly: true, sameSite: "lax", secure: secureRequest(request), path: "/api/accounts/google" });
-      response.status(profileId ? 200 : 201).json(result);
+      response.status(profileId ? 200 : 201).json(withAge(request, result));
     } catch (error) {
       response.clearCookie(googleStateCookie, { httpOnly: true, sameSite: "lax", secure: secureRequest(request), path: "/api/accounts/google" });
       next(error);
     }
   });
   router.post("/api/accounts/login", tunnelBudget, credentialBudget, asyncRoute(async (request, response) => { response.json(await accounts.login(request.body)); }));
-  router.post("/api/accounts/register", tunnelBudget, registrationBudget, asyncRoute(async (request, response) => { response.status(201).json(await accounts.register(request.body, admitFrom(request, response))); }));
+  router.post("/api/accounts/register", tunnelBudget, registrationBudget, asyncRoute(async (request, response) => { response.status(201).json(withAge(request, await accounts.register(request.body, admitFrom(request, response)))); }));
   router.post("/api/accounts/recover", tunnelBudget, credentialBudget, asyncRoute(async (request, response) => { response.json(await accounts.recover(request.body)); }));
   router.post("/api/accounts/recovery/rotate", mutationBudget, reauthenticationBudget, asyncRoute(async (request, response) => {
     const user = auth(request);
@@ -104,6 +112,16 @@ export function createAccountRouter(accounts: AccountService, social: SocialServ
     await accounts.remove(auth(request).profile.id, request.body);
     response.json({ ok: true });
   }));
+  // For profiles made before the age question, signed in or not. Under 13 erases the profile, and only while the
+  // question is still open, so a borrowed phone cannot use it to get around the password that deleting asks for.
+  router.post("/api/accounts/age", mutationBudget, reauthenticationBudget, (request, response) => {
+    const { profile } = social.authenticate(bearer(request.header("authorization")));
+    if (ageOk(request)) social.confirmAge(profile.id);
+    else if ((request.body as { ageOk?: unknown } | undefined)?.ageOk !== false) throw new AccountError(400, "ageOk must be true or false.", "INVALID_INPUT");
+    else if (social.ageConfirmed(profile.id)) throw new AccountError(409, "This age question was already answered.", "AGE_ALREADY_CONFIRMED");
+    else accounts.erase(profile.id);
+    response.json({ ok: true });
+  });
   router.patch("/api/accounts/profile", mutationBudget, ...upstreamBudget, asyncRoute(async (request, response) => {
     const user = auth(request);
     const body = request.body && typeof request.body === "object" ? request.body as Record<string, unknown> : {};

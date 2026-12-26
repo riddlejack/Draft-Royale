@@ -100,6 +100,74 @@ describe("remembered player accounts", () => {
     expect(social.getState(as(staying)).friends).toEqual([]);
     expect((await accounts.register({ displayName: "Leaving", password: "a brand new password" })).state.friends).toEqual([]);
   });
+  it("makes no account, Google account or friend profile until the visitor has said they are 13 or older", async () => {
+    let nonce = "";
+    const app = createArenaApp({
+      catalog, catalogVersion: "test", databasePath: ":memory:", googleClientId: "client",
+      verifyGoogleIdToken: async () => ({ sub: "one", iss: "https://accounts.google.com", aud: "client", exp: Math.floor(Date.now() / 1_000) + 600, nonce, name: "Real Name" }),
+    });
+    cleanup.push(() => app.locals.arenaService.close());
+    const accounts = app.locals.accountService as AccountService; const agent = request.agent(app);
+    const google = async (extra: object) => { const { body } = await agent.post("/api/accounts/google/challenge").send({}).expect(200); nonce = body.nonce; return agent.post("/api/accounts/google").send({ credential: "valid", state: body.state, ...extra }); };
+    for (const ageOk of [undefined, false, "true"]) {
+      expect((await request(app).post("/api/accounts/register").send({ displayName: "Newcomer", password: "a secure local password", ageOk }).expect(403)).body.code).toBe("AGE_REQUIRED");
+      expect((await request(app).post("/api/social/profiles").send({ displayName: "Guest", ageOk }).expect(403)).body.code).toBe("AGE_REQUIRED");
+      expect(await google({ ageOk })).toMatchObject({ status: 403, body: { code: "AGE_REQUIRED" } });
+    }
+    expect(accounts.list()).toEqual([]);
+    const made = await request(app).post("/api/accounts/register").send({ displayName: "Newcomer", password: "a secure local password", ageOk: true }).expect(201);
+    expect(made.body.state.profile.ageOk).toBe(true);
+    expect((await google({ ageOk: true })).status).toBe(201);
+    // Someone who already has an account can still get in, and is asked once inside.
+    expect((await google({})).status).toBe(201);
+  });
+  it("asks profiles from before the age question once, and erases one whose owner is under 13", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "draft-age-"));
+    cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+    const databasePath = path.join(dir, "test.sqlite");
+    const app = createArenaApp({ catalog, catalogVersion: "test", databasePath });
+    cleanup.push(() => app.locals.arenaService.close());
+    const accounts = app.locals.accountService as AccountService; const social = app.locals.socialService as SocialService;
+    const old = await accounts.register({ displayName: "Older", password: "a secure local password" });
+    const young = await accounts.register({ displayName: "Younger", tag: "#P0LYQ", password: "a secure local password" });
+    const guest = social.createProfile({ displayName: "Guest" });
+    const answer = (token: string, ageOk: unknown) => request(app).post("/api/accounts/age").set({ Authorization: `Bearer ${token}` }).send({ ageOk });
+    expect(old.state.profile.ageOk).toBe(false);
+    await answer("nobody", true).expect(401);
+    await answer(old.credential.token, "yes").expect(400);
+    await answer(old.credential.token, true).expect(200);
+    expect(social.getState(social.authenticate(old.credential.token)).profile.ageOk).toBe(true);
+    // Once answered, this cannot stand in for the password that deleting an account asks for.
+    expect((await answer(old.credential.token, false).expect(409)).body.code).toBe("AGE_ALREADY_CONFIRMED");
+    await answer(young.credential.token, false).expect(200);
+    await answer(guest.credential.token, false).expect(200);
+    const database = new DatabaseSync(databasePath); cleanup.push(() => database.close());
+    for (const gone of [young.credential.profileId, guest.credential.profileId]) for (const { name } of database.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as { name: string }[]) {
+      expect(JSON.stringify(database.prepare(`SELECT * FROM "${name}"`).all()), name).not.toContain(gone);
+    }
+    expect(accounts.list().map((account) => account.username)).toEqual(["older"]);
+  });
+  it("takes a Google name off accounts that started under one, and keeps names people chose", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "draft-google-name-"));
+    cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+    const databasePath = path.join(dir, "test.sqlite");
+    const before = createArenaApp({ catalog, catalogVersion: "test", databasePath });
+    const accounts = before.locals.accountService as AccountService;
+    const shown = await accounts.register({ displayName: "Real Name", password: "a secure local password" });
+    const chosen = await accounts.register({ displayName: "Chosen", password: "a secure local password" });
+    await before.locals.arenaService.close();
+    const database = new DatabaseSync(databasePath);
+    database.prepare("UPDATE club_accounts SET username='google_0123' WHERE profile_id=?").run(shown.account.profileId);
+    for (const [subject, account, name] of [["1", shown, "Real Name"], ["2", chosen, "Chosen"]] as const) database.prepare("INSERT INTO account_providers(provider,subject,profile_id,display_name,created_at) VALUES('google',?,?,?,1)").run(subject, account.account.profileId, name);
+    database.close();
+    const after = createArenaApp({ catalog, catalogVersion: "test", databasePath });
+    cleanup.push(() => after.locals.arenaService.close());
+    const names = Object.fromEntries((after.locals.accountService as AccountService).list().map((account) => [account.username, account.displayName]));
+    expect(names).toEqual({ google_0123: "Player", chosen: "Chosen" });
+    expect((after.locals.socialService as SocialService).authenticate(shown.credential.token).profile.display_name).toBe("Player");
+    const check = new DatabaseSync(databasePath); cleanup.push(() => check.close());
+    expect(check.prepare("SELECT count(*) AS n FROM account_providers WHERE display_name IS NOT NULL").get()?.n).toBe(0);
+  });
   it("does not expose the account roster over HTTP", async () => {
     const app = createArenaApp({ catalog, catalogVersion: "test", databasePath: ":memory:" });
     cleanup.push(() => app.locals.arenaService.close());
@@ -416,7 +484,7 @@ describe("remembered player accounts", () => {
   it("limits account creation per connection without counting failed attempts, and stops at the abuse ceiling", async () => {
     const app = createArenaApp({ catalog, catalogVersion: "test", databasePath: ":memory:" });
     cleanup.push(() => app.locals.arenaService.close());
-    const register = (displayName: string, password = "a secure local password") => request(app).post("/api/accounts/register").send({ displayName, password });
+    const register = (displayName: string, password = "a secure local password") => request(app).post("/api/accounts/register").send({ displayName, password, ageOk: true });
     await register("Player0", "short").expect(400);
     for (let index = 0; index < 20; index += 1) await register(`Player${index}`).expect(201);
     await register("Player0").expect(409);
@@ -503,7 +571,10 @@ describe("remembered player accounts", () => {
     challenge = await agent.post("/api/accounts/google/challenge").send({}).expect(200);
     nonce = challenge.body.nonce;
     const challengeCookie = String(challenge.headers["set-cookie"]?.[0] ?? "").split(";")[0] ?? "";
-    const google = await agent.post("/api/accounts/google").send({ credential: "valid", state: challenge.body.state }).expect(201);
+    const google = await agent.post("/api/accounts/google").send({ credential: "valid", state: challenge.body.state, ageOk: true }).expect(201);
+    // Google sends a real name, and friends would see it.
+    expect(google.body.account.displayName).toBe("Player");
+    expect(JSON.stringify(google.body)).not.toContain("Google Friend");
     expect(google.body.account).toMatchObject({ profileId: google.body.credential.profileId, tag: null, providers: ["google"], passwordEnabled: false });
     const replay = await request(app).post("/api/accounts/google").set("Cookie", challengeCookie)
       .send({ credential: "valid", state: challenge.body.state }).expect(400);
@@ -517,7 +588,7 @@ describe("remembered player accounts", () => {
     await request(app).post("/api/accounts/delete").set({ Authorization: `Bearer ${google.body.credential.token}` }).send({}).expect(200, { ok: true });
     challenge = await agent.post("/api/accounts/google/challenge").send({}).expect(200);
     nonce = challenge.body.nonce;
-    const again = await agent.post("/api/accounts/google").send({ credential: "valid", state: challenge.body.state }).expect(201);
+    const again = await agent.post("/api/accounts/google").send({ credential: "valid", state: challenge.body.state, ageOk: true }).expect(201);
     expect(again.body.account.profileId).not.toBe(google.body.account.profileId);
   });
 });

@@ -20,6 +20,8 @@ import type {
   UpdateSocialProfileInput,
 } from "@draft-royale/shared";
 
+import { readAge } from "../site/age";
+
 export class SocialApiError extends Error {
   constructor(message: string, readonly status: number, readonly code?: string) { super(message); }
 }
@@ -229,7 +231,7 @@ async function restoreOrCreate(displayName: string): Promise<SocialBootstrapResu
   if (!identity) throw new Error("This browser could not save a friend profile.");
   if (identity.profileId) return { credential: credentialOf(identity), state: await getSocialState(identity) };
 
-  const response = await createSocialProfile({ displayName, credentialToken: identity.token });
+  const response = await createSocialProfile({ displayName, credentialToken: identity.token, ageOk: readAge() === "ok" });
   const winner = readSocialIdentity();
   if (winner && winner.token !== identity.token) {
     // A no-Web-Locks storage race chose a different identity. Follow the stored winner and never write the loser back.

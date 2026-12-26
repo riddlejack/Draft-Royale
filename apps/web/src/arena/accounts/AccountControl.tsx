@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { KeyRound, LogIn, LogOut, Trash2 } from "lucide-react";
+import { AgeGate, PrivacyLink } from "../../site/AgeCheck";
 import { CopyButton, Sheet, toast } from "../../site/ui";
 import { rememberPlayer, setMe, useMe } from "../../site/me";
 import { clearSocialIdentity, readSocialIdentity, writeSocialIdentity } from "../socialClient";
@@ -110,7 +111,9 @@ const useProviders = () => {
 
 type Mode = "login" | "register" | "recover";
 const TITLES: Record<Mode, string> = { login: "Sign in", register: "Create account", recover: "Reset password" };
-export function SignInSheet({ onClose }: { onClose: () => void }) {
+/** Signing in with Google can also make an account, so the age question comes before either. */
+export function SignInSheet({ onClose }: { onClose: () => void }) { return <AgeGate onClose={onClose}><SignInForm onClose={onClose} /></AgeGate>; }
+function SignInForm({ onClose }: { onClose: () => void }) {
   const me = useMe(); const google = useProviders();
   const [mode, setMode] = useState<Mode>("login"); const [name, setName] = useState(""); const [password, setPassword] = useState(""); const [code, setCode] = useState(""); const [claim, setClaim] = useState(false);
   const [pending, setPending] = useState(false); const [error, setError] = useState(""); const [recovery, setRecovery] = useState("");
@@ -143,6 +146,7 @@ export function SignInSheet({ onClose }: { onClose: () => void }) {
       {mode !== "login" && <p className="small faint">Not your Supercell password.</p>}
     </form>
     <div className="row spread acct-modes">{mode === "login" ? <><button onClick={() => change("register")}>Create account</button><button onClick={() => change("recover")}>Forgot password?</button></> : <button onClick={() => change("login")}>Sign in instead</button>}</div>
+    <PrivacyLink />
   </Sheet>;
 }
 function RecoverySheet({ code, onDone }: { code: string; onDone: () => void }) {
@@ -166,13 +170,15 @@ function DeleteSheet({ account, onClose, onDeleted }: { account: ClubAccount; on
   </form></Sheet>;
 }
 
+/** Leaves nothing of the account or friend profile on this device. */
+export const forgetHere = () => { clearSocialIdentity(); forgetAccountDevice(); storage.set("name", "Player"); forgetAccount(); };
+
 /** The account section of the Me page. An account only carries decks and friends between devices. */
 export function AccountPanel({ account, onSignIn }: { account: ClubAccount | null; onSignIn: () => void }) {
   const me = useMe(); const google = useProviders(); const token = tokenOf();
   const [pending, setPending] = useState(false); const [error, setError] = useState(""); const [recovery, setRecovery] = useState(""); const [password, setPassword] = useState<string | null>(null); const [deleting, setDeleting] = useState(false);
   const act = async (work: () => Promise<unknown>, fallback: string) => { setPending(true); setError(""); try { await work(); } catch (failure) { setError(messageOf(failure, fallback)); } finally { setPending(false); } };
   const linked = useCallback((session: AccountSession) => { applySession(session); toast("Google connected"); }, []);
-  const forgetHere = () => { clearSocialIdentity(); forgetAccountDevice(); storage.set("name", "Player"); forgetAccount(); };
   const signOut = () => act(async () => {
     try { if (token) await logoutAccount(token); } catch (failure) { if (!(failure instanceof AccountApiError && failure.status === 401)) throw failure; }
     forgetHere(); toast("Signed out");

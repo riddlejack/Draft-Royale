@@ -446,6 +446,10 @@ export function createAccountService(options: AccountServiceOptions) {
         throw new AccountError(401, "The password is incorrect.", "INVALID_CREDENTIALS");
       }
     }
+    erase(profileId);
+  };
+  /** Erases a profile and any account on it, without asking for the password. */
+  const erase = (profileId: string) => {
     // What others keep goes first: should that fail, the owner can still sign in and try again.
     removedListener(profileId);
     db.exec("BEGIN IMMEDIATE;");
@@ -503,6 +507,13 @@ export function createAccountService(options: AccountServiceOptions) {
     reportTrackedAccount(profileId);
     return accountOf(rowForProfile(profileId)!);
   };
+  // Google accounts used to start under the person's Google name. Those still showing it go back to "Player", and the stored copies are cleared.
+  for (const row of db.prepare(`SELECT a.profile_id FROM club_accounts a JOIN account_providers p ON p.profile_id=a.profile_id
+      WHERE p.provider='google' AND a.username LIKE 'google\\_%' ESCAPE '\\' AND a.display_name=p.display_name AND a.display_name<>'Player'`).all() as Array<{ profile_id: string }>) {
+    db.prepare("UPDATE club_accounts SET display_name='Player' WHERE profile_id=?").run(row.profile_id);
+    options.social.setDisplayName(row.profile_id, "Player");
+  }
+  db.exec("UPDATE account_providers SET display_name=NULL WHERE display_name IS NOT NULL;");
   options.social.setDisplayNameGuard((profileId) => Boolean(rowForProfile(profileId)));
   // Accounts that imported a profile before names followed the tag pick their in-game name up here.
   // An unreadable saved collection must not stop the server from starting, so only valid JSON is read.
@@ -580,12 +591,13 @@ export function createAccountService(options: AccountServiceOptions) {
       const other = db.prepare("SELECT subject FROM account_providers WHERE provider='google' AND profile_id=?").get(linkProfileId) as { subject: string } | undefined;
       if (other && other.subject !== claims.sub) throw new AccountError(409, "This Draft Royale account already has a different Google sign-in.", "ACCOUNT_PROVIDER_EXISTS");
       db.prepare("INSERT OR IGNORE INTO account_providers(provider,subject,profile_id,email,display_name,created_at) VALUES('google',?,?,?,?,?)")
-        .run(claims.sub, linkProfileId, claims.email_verified ? claims.email ?? null : null, providerNameOf(claims.name), now());
+        .run(claims.sub, linkProfileId, claims.email_verified ? claims.email ?? null : null, null, now());
       return issueSession(rowForProfile(linkProfileId)!);
     }
     if (existing) return issueSession(rowForProfile(existing.profile_id)!);
     ensureCapacity(admit);
-    const displayName = providerNameOf(claims.name);
+    // Google sends the person's real name. Friends would see it, so it is neither shown nor stored.
+    const displayName = "Player";
     const username = `google_${sha256(claims.sub).slice(0, 20)}`;
     const profile = options.social.createProfile({ displayName });
     db.exec("BEGIN IMMEDIATE;");
@@ -593,7 +605,7 @@ export function createAccountService(options: AccountServiceOptions) {
       db.prepare(`INSERT INTO club_accounts(username,display_name,tag,salt,password_hash,profile_id,password_version,credential_version,password_enabled,created_at)
         VALUES(?,?,?,?,?,?,1,1,0,?)`).run(username, displayName, null, "", "", profile.credential.profileId, now());
       db.prepare("INSERT INTO account_providers(provider,subject,profile_id,email,display_name,created_at) VALUES('google',?,?,?,?,?)")
-        .run(claims.sub, profile.credential.profileId, claims.email_verified ? claims.email ?? null : null, displayName, now());
+        .run(claims.sub, profile.credential.profileId, claims.email_verified ? claims.email ?? null : null, null, now());
       db.exec("COMMIT;");
     } catch (error) { db.exec("ROLLBACK;"); throw error; }
     return adoptInitialCredential(rowForProfile(profile.credential.profileId)!, profile.credential.token);
@@ -601,7 +613,7 @@ export function createAccountService(options: AccountServiceOptions) {
 
   return {
     login, register, recover, rotateRecovery, logout, forProfile, sessionFor, touchSession, updateTag, setPlayerName, saveCollection,
-    createGoogleChallenge, googleLogin, remove,
+    createGoogleChallenge, googleLogin, remove, erase,
     providerConfig: () => ({
       google: googleClientId ? { enabled: true, clientId: googleClientId } : { enabled: false },
       apple: { enabled: false, reason: "Apple web sign-in requires typically paid Apple Developer Program access plus an associated Apple-platform App ID and Services ID." },

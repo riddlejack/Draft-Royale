@@ -1,4 +1,5 @@
 import type { ArenaCollection, SocialCredential } from "@draft-royale/shared";
+import { readAge } from "../../site/age";
 import { readSocialIdentity } from "../socialClient";
 
 export interface ClubAccount {
@@ -89,14 +90,16 @@ export const getProviderConfig = () => accountRequest<ProviderConfig>("/provider
 export const getAccountSession = (token: string) => accountRequest<AccountSession>("/session", { token });
 export const loginAccount = (username: string, password: string) => accountRequest<AccountSession>("/login", { body: { username, password } });
 export const registerAccount = (displayName: string, password: string, resetCode?: string) => accountRequest<AccountSession>("/register", {
-  body: { displayName, password, ...(resetCode ? { resetCode } : {}) },
+  body: { displayName, password, ageOk: readAge() === "ok", ...(resetCode ? { resetCode } : {}) },
 });
 export const recoverAccount = (username: string, recoveryCode: string, newPassword: string) => accountRequest<AccountSession>("/recover", { body: { username, recoveryCode, newPassword } });
 export const rotateAccountRecovery = (token: string, password: string) => accountRequest<{ recoveryCode: string }>("/recovery/rotate", { body: { password }, token });
 export const logoutAccount = (token: string) => accountRequest<{ ok: true }>("/logout", { body: {}, token });
 export const deleteAccount = (token: string, password?: string) => accountRequest<{ ok: true }>("/delete", { body: { password }, token });
+/** Answers the age question for a profile that has none yet. `false` erases it, with any account on it. */
+export const answerAge = (token: string, ageOk: boolean) => accountRequest<{ ok: true }>("/age", { body: { ageOk }, token });
 export const updateAccountTag = (token: string, tag: string | null) => accountRequest<{ account: ClubAccount; collection?: ArenaCollection; importError?: string }>("/profile", { method: "PATCH", body: { tag }, token });
 export const createGoogleChallenge = () => accountRequest<{ state: string; nonce: string; expiresAt: string }>("/google/challenge", { body: {} });
 export const finishGoogleSignIn = (credential: string, state: string, token?: string) => accountRequest<AccountSession>("/google", {
-  body: { credential, state, ...(token ? { action: "link" } : {}) }, token,
+  body: { credential, state, ageOk: readAge() === "ok", ...(token ? { action: "link" } : {}) }, token,
 });

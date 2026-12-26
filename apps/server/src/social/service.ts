@@ -129,6 +129,9 @@ export interface SocialService {
   setDisplayName(profileId: string, displayName: string): void;
   ensureFriendship(leftProfileId: string, rightProfileId: string): boolean;
   deleteProfile(profileId: string): void;
+  /** Records that this profile's owner is 13 or older, and nothing about when they were born. */
+  confirmAge(profileId: string): void;
+  ageConfirmed(profileId: string): boolean;
   close(): void;
 }
 
@@ -159,8 +162,6 @@ const sha256 = (value: string) => createHash("sha256").update(value).digest("hex
 const payloadHash = (value: unknown) => sha256(JSON.stringify(value));
 const clone = <T>(value: T): T => structuredClone(value);
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
-
-const profileFromRow = (row: ProfileRow): SocialProfile => ({ id: row.id, displayName: row.display_name, createdAt: row.created_at });
 
 const canonicalFriendIds = (left: string, right: string) => left < right ? [left, right] as const : [right, left] as const;
 
@@ -263,6 +264,11 @@ export const createSocialService = (options: SocialServiceOptions): SocialServic
       seen_at INTEGER NOT NULL,
       FOREIGN KEY (profile_id) REFERENCES social_profiles(id) ON DELETE CASCADE
     );
+    CREATE TABLE IF NOT EXISTS social_age_ok (
+      profile_id TEXT PRIMARY KEY,
+      confirmed_at INTEGER NOT NULL,
+      FOREIGN KEY (profile_id) REFERENCES social_profiles(id) ON DELETE CASCADE
+    );
     CREATE INDEX IF NOT EXISTS social_invites_recipient ON social_invites(recipient_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS social_invites_sender ON social_invites(sender_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS social_invites_expiry ON social_invites(status, expires_at);
@@ -338,6 +344,14 @@ export const createSocialService = (options: SocialServiceOptions): SocialServic
     if (!row) throw new SocialError(404, "Profile not found", "PROFILE_NOT_FOUND");
     return row;
   };
+
+  const ageConfirmed = (profileId: string) => Boolean(db.prepare("SELECT 1 FROM social_age_ok WHERE profile_id = ?").get(profileId));
+  const confirmAge = (profileId: string) => {
+    ensureOpen();
+    profileRow(profileId);
+    if (db.prepare("INSERT OR IGNORE INTO social_age_ok(profile_id, confirmed_at) VALUES(?,?)").run(profileId, now()).changes === 1) tell(profileId);
+  };
+  const profileFromRow = (row: ProfileRow): SocialProfile => ({ id: row.id, displayName: row.display_name, createdAt: row.created_at, ageOk: ageConfirmed(row.id) });
 
   const roomTokenFor = (profileId: string, inviteId: string, seat: "a" | "b") => {
     db.prepare("INSERT OR IGNORE INTO social_profile_room_keys(profile_id, room_key, created_at) VALUES(?,?,?)").run(profileId, makeToken(), now());
@@ -801,6 +815,8 @@ export const createSocialService = (options: SocialServiceOptions): SocialServic
     setDisplayName,
     ensureFriendship,
     deleteProfile,
+    confirmAge,
+    ageConfirmed,
     getState,
     here,
     subscribe,

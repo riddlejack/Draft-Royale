@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, Link2, UserPlus } from "lucide-react";
 import type { SocialFriend, SocialInvite } from "@draft-royale/shared";
-import { deviceHasAccount, rememberedAccount } from "../../arena/accounts/accountClient";
+import { answerAge, deviceHasAccount, rememberedAccount } from "../../arena/accounts/accountClient";
+import { forgetHere } from "../../arena/accounts/AccountControl";
 import { importArenaCollection, saveCredential, storage } from "../../arena/client";
 import { BACK, boardOf, formatOf, modeTitle, rulesSummary, twistOf } from "../../arena/components/rules";
 import { readSettings } from "../../arena/setup";
 import { useSocial, type SocialController } from "../../arena/useSocial";
 import { ring, unlockSound, useSound } from "../../lib/sound";
+import { keepAge, readAge } from "../age";
+import { AgeGate, LateAgeQuestion } from "../AgeCheck";
 import { smallArt } from "../cards";
 import { readMe, useMe } from "../me";
 import { Link, navigate, usePath } from "../router";
@@ -84,10 +87,17 @@ export default function Hub() {
     before.current = new Map(state.outgoingInvites.map((invite) => [invite.id, invite.status]));
   }, [state, drafting]);
 
+  // Profiles made before the age question answer it once, but never in the middle of a draft.
+  const token = social.identity?.token; const unasked = Boolean(token) && state?.profile.ageOk === false; const known13 = unasked && readAge() === "ok";
+  useEffect(() => { if (known13) void answerAge(token!, true).catch(() => undefined); }, [known13, token]);
+  if (unasked && !known13 && !drafting && !covered) return <LateAgeQuestion account={deviceHasAccount()} onOld={async () => { await answerAge(token!, true); keepAge(true); await social.retry(); }}
+    onYoung={async () => { await answerAge(token!, false); keepAge(false); closeFriends(); forgetHere(); }} />;
+
   const shown = drafting ? [] : [...answered.filter((invite) => invite.id !== start?.id), ...sheet ? [] : calls].slice(0, 2);
+  // Making a friend profile waits for the age question. Playing by link needs no profile, so that stays open to everyone.
   return <>
     {shown.length > 0 && <div className="calls">{shown.map((invite) => <Call key={invite.id} invite={invite} social={social} now={state!.serverNow} onOpen={() => void open(invite)} onDecline={() => { if (invite.direction === "incoming") void decline(invite); else { remember(OPENED, invite.id); redraw((count) => count + 1); } }} />)}</div>}
-    {sheet && <FriendsSheet key={sheet.token} social={social} token={sheet.token} onLink={sheet.onLink} typed={known ? null : typed} onTyped={(name) => { setTyped(name); storage.set("friend-name", name); }} />}
+    {sheet && <AgeGate onClose={closeFriends} open={Boolean(sheet.onLink) || (Boolean(social.identity) && social.status !== "recovery")}><FriendsSheet key={sheet.token} social={social} token={sheet.token} onLink={sheet.onLink} typed={known ? null : typed} onTyped={(name) => { setTyped(name); storage.set("friend-name", name); }} /></AgeGate>}
   </>;
 }
 

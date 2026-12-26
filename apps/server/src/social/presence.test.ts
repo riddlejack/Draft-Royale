@@ -20,7 +20,7 @@ const running = async () => {
   const server = app.listen(0, "127.0.0.1"); await new Promise((done) => server.once("listening", done));
   closers.push(() => { (app.locals.arenaService as ArenaService).close(); server.closeAllConnections(); server.close(); });
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const person = async (displayName: string, byte: number) => (await request(app).post("/api/social/profiles").send({ displayName, credentialToken: Buffer.alloc(32, byte).toString("base64url") }).expect(201)).body as SocialProfileResponse;
+  const person = async (displayName: string, byte: number) => (await request(app).post("/api/social/profiles").send({ displayName, credentialToken: Buffer.alloc(32, byte).toString("base64url"), ageOk: true }).expect(201)).body as SocialProfileResponse;
   const auth = (who: SocialProfileResponse) => ({ Authorization: `Bearer ${who.credential.token}` });
   const post = (who: SocialProfileResponse, path: string, body: object) => request(app).post(`/api/social${path}`).set(auth(who)).send({ commandId: `c-${Math.random()}`, ...body });
   /** A page with its live connection open. `until` waits for a state that passes. */

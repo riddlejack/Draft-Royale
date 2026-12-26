@@ -7,6 +7,8 @@ export interface SocialProfile {
   id: string;
   displayName: string;
   createdAt: number;
+  /** Whether this profile's owner has said they are 13 or older. The date they gave is never sent or kept. */
+  ageOk: boolean;
 }
 
 export interface SocialCredential {
@@ -88,6 +90,8 @@ export interface CreateSocialProfileInput {
   displayName: string;
   /** Browser-generated 32-byte base64url credential. Reusing it safely resumes a lost create response. */
   credentialToken?: string;
+  /** The visitor answered the age question and is 13 or older. New profiles are refused without it. */
+  ageOk?: boolean;
 }
 
 export interface UpdateSocialProfileInput {

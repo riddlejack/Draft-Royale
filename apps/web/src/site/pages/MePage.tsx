@@ -6,6 +6,7 @@ import { deviceHasAccount } from "../../arena/accounts/accountClient";
 import { storage } from "../../arena/client";
 import { useSavedDecks } from "../../arena/decks/savedDecks";
 import { readSocialIdentity } from "../../arena/socialClient";
+import { readAge } from "../age";
 import { useApi } from "../api";
 import { FriendList } from "../friends/List";
 import { openFriends, useFriends } from "../friends/store";
@@ -54,7 +55,7 @@ function Friends({ me, onSignIn }: { me: Me | null; onSignIn: () => void }) {
   const hub = useFriends((state) => state.hub); const social = hub?.social; const friends = social?.state?.friends ?? []; const tags = useFriendTags(social?.identity?.token, friends.length);
   const known = Boolean(readSocialIdentity());
   return <section className="stack"><div className="row spread"><h2 className="h2">Friends</h2>{friends.length > 0 && <button className="btn sm" onClick={() => openFriends()}><UserPlus size={15} />Add friend</button>}</div>
-    {social?.error && <p className="small loss" role="alert">{social.error} {social.status === "recovery" && deviceHasAccount() ? <button className="me-retry" onClick={onSignIn}>Sign in</button> : <button className="me-retry" onClick={() => void (social.status === "recovery" ? social.startNewProfile() : social.retry())}>{social.status === "recovery" ? "Start fresh" : "Retry"}</button>}</p>}
+    {social?.error && <p className="small loss" role="alert">{social.error} {social.status === "recovery" && deviceHasAccount() ? <button className="me-retry" onClick={onSignIn}>Sign in</button> : <button className="me-retry" onClick={() => void (social.status !== "recovery" ? social.retry() : readAge() === "ok" ? social.startNewProfile() : openFriends())}>{social.status === "recovery" ? "Start fresh" : "Retry"}</button>}</p>}
     {hub && friends.length ? <div className="panel me-list"><FriendList hub={hub} tags={tags} mine={me?.tag} /></div> : known && !social?.state ? !social?.error && <Skeleton height={64} count={2} /> : <Empty title="No friends yet"><button className="btn gold" onClick={() => openFriends()}><UserPlus size={17} />Add friend</button></Empty>}
   </section>;
 }
