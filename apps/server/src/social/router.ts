@@ -37,12 +37,15 @@ export const createSocialRouter = (service: SocialService): Router => {
   }, rateLimit);
 
   router.post("/api/social/profiles", asyncRoute((request, response) => {
+    const ageOk = (request.body as { ageOk?: unknown } | undefined)?.ageOk === true;
     const result = service.createProfile(request.body ?? {}, () => {
+      if (!ageOk) throw new SocialError(403, "Friends are for people 13 and older. Reload the page to continue.", "AGE_REQUIRED");
       const waitMs = creations.hit(ipKey(request.ip));
       if (!waitMs) return;
       response.setHeader("Retry-After", String(Math.ceil(waitMs / 1_000)));
       throw new SocialError(429, "Too many new profiles from this connection. Try again later.", "RATE_LIMITED");
     });
+    if (ageOk) { service.confirmAge(result.credential.profileId); result.state.profile.ageOk = true; }
     const { created, ...payload } = result;
     response.status(created ? 201 : 200).json(payload);
   }));

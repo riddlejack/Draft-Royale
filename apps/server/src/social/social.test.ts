@@ -46,7 +46,7 @@ const browserToken = (byte: number) => Buffer.alloc(32, byte).toString("base64ur
 
 const createProfile = async (app: Express, displayName: string, byte: number) => {
   const token = browserToken(byte);
-  const response = await request(app).post("/api/social/profiles").send({ displayName, credentialToken: token }).expect(201);
+  const response = await request(app).post("/api/social/profiles").send({ displayName, credentialToken: token, ageOk: true }).expect(201);
   return response.body as SocialProfileResponse;
 };
 
@@ -73,8 +73,8 @@ describe("persistent social profiles and friends", () => {
     const databasePath = database();
     let app = createTestApp(databasePath);
     const token = browserToken(1);
-    const first = await request(app).post("/api/social/profiles").send({ displayName: "Friend", credentialToken: token }).expect(201);
-    const replay = await request(app).post("/api/social/profiles").send({ displayName: "Forged rename", credentialToken: token }).expect(200);
+    const first = await request(app).post("/api/social/profiles").send({ displayName: "Friend", credentialToken: token, ageOk: true }).expect(201);
+    const replay = await request(app).post("/api/social/profiles").send({ displayName: "Forged rename", credentialToken: token, ageOk: true }).expect(200);
     expect(replay.body.credential).toEqual(first.body.credential);
     expect(replay.body.state.profile.displayName).toBe("Friend");
 
